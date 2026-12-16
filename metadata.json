@@ -1,0 +1,8 @@
+{
+  "name": "PixelForge - Convertitore AI",
+  "description": "Un'applicazione moderna per convertire, ridimensionare e rinominare immagini utilizzando l'intelligenza artificiale di Gemini.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

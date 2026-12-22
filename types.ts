@@ -1,4 +1,7 @@
-export type ImageFormat = 'image/jpeg' | 'image/png' | 'image/webp';
+export type ImageFormat = 'image/jpeg' | 'image/png' | 'image/webp' | 'application/pdf';
+
+export type PdfPageSize = 'fit' | 'a4' | 'letter';
+export type PdfOrientation = 'auto' | 'portrait' | 'landscape';
 
 export interface ImageDimensions {
   width: number;
@@ -11,6 +14,9 @@ export interface ProcessingOptions {
   dimensions: ImageDimensions;
   maintainAspectRatio: boolean;
   filename: string;
+  pdfPageSize: PdfPageSize;
+  pdfOrientation: PdfOrientation;
+  pdfMargin: number; // in mm for fixed page sizes
 }
 
 export interface LoadedImage {

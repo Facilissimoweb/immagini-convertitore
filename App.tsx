@@ -1,8 +1,9 @@
-import React, { useState, useEffect, useRef } from 'react';
-import { Upload, Download, Sparkles, Image as ImageIcon, Trash2, RefreshCw, ZoomIn } from 'lucide-react';
+import React, { useState, useRef } from 'react';
+import { Download, Sparkles, Image as ImageIcon, Trash2, RefreshCw, ZoomIn, FileText } from 'lucide-react';
+import { jsPDF } from 'jspdf';
 import { Dropzone } from './components/Dropzone';
 import { Button } from './components/Button';
-import { LoadedImage, ProcessingOptions, ImageFormat } from './types';
+import { LoadedImage, ProcessingOptions, ImageFormat, PdfPageSize, PdfOrientation } from './types';
 import { generateSmartFilename } from './services/geminiService';
 
 const App: React.FC = () => {
@@ -12,7 +13,10 @@ const App: React.FC = () => {
     quality: 0.9,
     dimensions: { width: 0, height: 0 },
     maintainAspectRatio: true,
-    filename: 'immagine-modificata'
+    filename: 'immagine-modificata',
+    pdfPageSize: 'a4',
+    pdfOrientation: 'auto',
+    pdfMargin: 10
   });
   
   const [isGeneratingName, setIsGeneratingName] = useState(false);
@@ -102,32 +106,94 @@ const App: React.FC = () => {
     
     if (!ctx) return;
 
-    // Set canvas size to target dimensions
-    canvas.width = options.dimensions.width;
-    canvas.height = options.dimensions.height;
+    // Set canvas size to target dimensions (fallback to original if invalid)
+    const targetWidth = options.dimensions.width > 0 ? options.dimensions.width : image.originalDimensions.width;
+    const targetHeight = options.dimensions.height > 0 ? options.dimensions.height : image.originalDimensions.height;
+    canvas.width = targetWidth;
+    canvas.height = targetHeight;
 
     const img = new Image();
     img.crossOrigin = "anonymous";
-    img.onload = () => {
-      // High quality scaling
-      ctx.imageSmoothingEnabled = true;
-      ctx.imageSmoothingQuality = 'high';
-      
-      // Draw resized image
-      ctx.drawImage(img, 0, 0, options.dimensions.width, options.dimensions.height);
-      
-      // Export
-      const extension = options.format.split('/')[1];
-      const dataUrl = canvas.toDataURL(options.format, options.quality);
-      
-      const link = document.createElement('a');
-      link.download = `${options.filename}.${extension}`;
-      link.href = dataUrl;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      
+    img.onerror = () => {
       setIsProcessing(false);
+    };
+    img.onload = () => {
+      try {
+        ctx.clearRect(0, 0, targetWidth, targetHeight);
+
+        // Fill white background for formats that don't support transparency (JPEG / PDF)
+        if (options.format === 'image/jpeg' || options.format === 'application/pdf') {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, targetWidth, targetHeight);
+        }
+
+        // High quality scaling
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+
+        // Draw resized image
+        ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+
+        const safeFilename = (options.filename || 'immagine-convertita').trim() || 'immagine-convertita';
+
+        if (options.format === 'application/pdf') {
+          const jpegDataUrl = canvas.toDataURL('image/jpeg', options.quality);
+          const isLandscapeImg = targetWidth >= targetHeight;
+
+          if (options.pdfPageSize === 'fit') {
+            const orientation = isLandscapeImg ? 'l' : 'p';
+            const pdf = new jsPDF({
+              orientation,
+              unit: 'px',
+              format: [targetWidth, targetHeight],
+              hotfixes: ['px_scaling'],
+            });
+            pdf.addImage(jpegDataUrl, 'JPEG', 0, 0, targetWidth, targetHeight);
+            pdf.save(`${safeFilename}.pdf`);
+          } else {
+            const orientation =
+              options.pdfOrientation === 'auto'
+                ? isLandscapeImg ? 'landscape' : 'portrait'
+                : options.pdfOrientation;
+
+            const pdf = new jsPDF({
+              orientation,
+              unit: 'mm',
+              format: options.pdfPageSize,
+            });
+
+            const pageWidth = pdf.internal.pageSize.getWidth();
+            const pageHeight = pdf.internal.pageSize.getHeight();
+            const margin = Math.max(0, options.pdfMargin);
+            const maxWidth = Math.max(10, pageWidth - margin * 2);
+            const maxHeight = Math.max(10, pageHeight - margin * 2);
+
+            const scale = Math.min(maxWidth / targetWidth, maxHeight / targetHeight);
+            const renderWidth = targetWidth * scale;
+            const renderHeight = targetHeight * scale;
+            const offsetX = (pageWidth - renderWidth) / 2;
+            const offsetY = (pageHeight - renderHeight) / 2;
+
+            pdf.addImage(jpegDataUrl, 'JPEG', offsetX, offsetY, renderWidth, renderHeight);
+            pdf.save(`${safeFilename}.pdf`);
+          }
+        } else {
+          // Export raster image
+          const extension = options.format === 'image/jpeg' ? 'jpg' : options.format.split('/')[1];
+          const dataUrl = canvas.toDataURL(options.format, options.quality);
+
+          const link = document.createElement('a');
+          link.download = `${safeFilename}.${extension}`;
+          link.href = dataUrl;
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+        }
+      } catch (error) {
+        console.error('Error during conversion:', error);
+      } finally {
+        setIsProcessing(false);
+      }
     };
     img.src = image.previewUrl;
   };
@@ -139,7 +205,10 @@ const App: React.FC = () => {
       quality: 0.9,
       dimensions: { width: 0, height: 0 },
       maintainAspectRatio: true,
-      filename: ''
+      filename: '',
+      pdfPageSize: 'a4',
+      pdfOrientation: 'auto',
+      pdfMargin: 10
     });
   };
 
@@ -245,13 +314,14 @@ const App: React.FC = () => {
                       <option value="image/jpeg">JPEG (Foto)</option>
                       <option value="image/png">PNG (Trasparenza)</option>
                       <option value="image/webp">WebP (Moderno)</option>
+                      <option value="application/pdf">PDF (Documento)</option>
                     </select>
                   </div>
                   
                   {options.format !== 'image/png' && (
                     <div>
                       <label className="block text-xs font-medium text-slate-400 mb-1">
-                        Qualità: {Math.round(options.quality * 100)}%
+                        {options.format === 'application/pdf' ? 'Qualità immagine PDF' : 'Qualità'}: {Math.round(options.quality * 100)}%
                       </label>
                       <input
                         type="range"
@@ -265,6 +335,59 @@ const App: React.FC = () => {
                     </div>
                   )}
                 </div>
+
+                {options.format === 'application/pdf' && (
+                  <div className="mt-4 p-4 bg-slate-900/60 border border-slate-700 rounded-xl space-y-3">
+                    <div className="flex items-center text-sm font-medium text-indigo-300">
+                      <FileText size={16} className="mr-2" />
+                      Opzioni Pagina PDF
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block text-xs font-medium text-slate-400 mb-1">Formato Pagina</label>
+                        <select
+                          value={options.pdfPageSize}
+                          onChange={(e) => setOptions(prev => ({ ...prev, pdfPageSize: e.target.value as PdfPageSize }))}
+                          className="w-full bg-slate-900 border border-slate-600 rounded-lg px-2.5 py-1.5 text-sm text-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none"
+                        >
+                          <option value="a4">A4</option>
+                          <option value="letter">Letter</option>
+                          <option value="fit">Adatta all'immagine</option>
+                        </select>
+                      </div>
+
+                      {options.pdfPageSize !== 'fit' && (
+                        <>
+                          <div>
+                            <label className="block text-xs font-medium text-slate-400 mb-1">Orientamento</label>
+                            <select
+                              value={options.pdfOrientation}
+                              onChange={(e) => setOptions(prev => ({ ...prev, pdfOrientation: e.target.value as PdfOrientation }))}
+                              className="w-full bg-slate-900 border border-slate-600 rounded-lg px-2.5 py-1.5 text-sm text-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none"
+                            >
+                              <option value="auto">Automatico</option>
+                              <option value="portrait">Verticale</option>
+                              <option value="landscape">Orizzontale</option>
+                            </select>
+                          </div>
+
+                          <div>
+                            <label className="block text-xs font-medium text-slate-400 mb-1">Margini</label>
+                            <select
+                              value={options.pdfMargin}
+                              onChange={(e) => setOptions(prev => ({ ...prev, pdfMargin: parseInt(e.target.value, 10) }))}
+                              className="w-full bg-slate-900 border border-slate-600 rounded-lg px-2.5 py-1.5 text-sm text-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none"
+                            >
+                              <option value={0}>Nessuno (0 mm)</option>
+                              <option value={10}>Standard (10 mm)</option>
+                              <option value={20}>Ampio (20 mm)</option>
+                            </select>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                )}
               </section>
 
               {/* Filename & AI Section */}

@@ -378,7 +378,46 @@ const App: React.FC = () => {
   }, [image, currentDimensions.width]);
 
   return (
-    <div className="min-h-screen flex flex-col text-zinc-100">
+    <div className="min-h-screen flex flex-col text-zinc-100 relative overflow-hidden">
+      {/* Pixel-art background layer */}
+      <div
+        aria-hidden="true"
+        className="fixed inset-0 -z-10 pointer-events-none"
+        style={{
+          backgroundImage: 'url(/pixel-bg.jpg)',
+          backgroundSize: 'cover',
+          backgroundPosition: 'center',
+          backgroundRepeat: 'no-repeat',
+          opacity: 0.22,
+          imageRendering: 'pixelated',
+        }}
+      />
+      <div
+        aria-hidden="true"
+        className="fixed inset-0 -z-10 pointer-events-none"
+        style={{
+          background:
+            'radial-gradient(ellipse 80% 50% at 50% 0%, rgba(59,130,246,0.12), transparent 70%), linear-gradient(180deg, rgba(11,12,14,0.6) 0%, rgba(11,12,14,0.85) 100%)',
+        }}
+      />
+      {/* Floating pixel sparkles */}
+      <div aria-hidden="true" className="fixed inset-0 -z-10 pointer-events-none overflow-hidden">
+        {Array.from({ length: 18 }).map((_, i) => (
+          <span
+            key={i}
+            className="absolute block bg-blue-400/70 animate-pixel-float"
+            style={{
+              width: 2 + (i % 3),
+              height: 2 + (i % 3),
+              left: `${(i * 37 + 5) % 100}%`,
+              top: `${(i * 53 + 7) % 100}%`,
+              animationDelay: `${(i * 0.7) % 6}s`,
+              animationDuration: `${6 + (i % 5)}s`,
+              imageRendering: 'pixelated',
+            }}
+          />
+        ))}
+      </div>
       {/* Clean single-row header */}
       <header className="w-full border-b border-white/[0.07] bg-[#0B0C0E]/80 backdrop-blur-md">
         <div className="max-w-6xl mx-auto px-5 md:px-8 h-16 flex items-center justify-between gap-8">

@@ -384,7 +384,7 @@ const App: React.FC = () => {
         aria-hidden="true"
         className="fixed inset-0 -z-10 pointer-events-none"
         style={{
-          backgroundImage: 'url(/pixel-bg.jpg)',
+          backgroundImage: 'url(/pixel-bg.webp)',
           backgroundSize: 'cover',
           backgroundPosition: 'center',
           backgroundRepeat: 'no-repeat',

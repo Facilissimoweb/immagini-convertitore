@@ -1462,7 +1462,7 @@ const App: React.FC = () => {
             rel="noopener noreferrer"
             className="text-zinc-400 hover:text-white transition-colors hover:underline"
           >
-            Progettata da mtrdesign.me
+            Progettata e curata da © 2026 mtrdesign.me
           </a>
         </div>
       </footer>

@@ -1,4 +1,4 @@
-import React, { useState, useRef, useMemo } from 'react';
+import React, { useState, useRef, useMemo, useEffect } from 'react';
 import {
   Download,
   Sparkles,
@@ -12,6 +12,8 @@ import {
 import { jsPDF } from 'jspdf';
 import { Dropzone } from './components/Dropzone';
 import { Button } from './components/Button';
+import { CookieBanner } from './components/CookieBanner';
+import { PrivacyPolicyModal } from './components/PrivacyPolicyModal';
 import {
   LoadedImage,
   ProcessingOptions,
@@ -69,6 +71,9 @@ function getExtension(format: ImageFormat): string {
   return format.split('/')[1];
 }
 
+const CONSENT_KEY = 'pixelforge_cookie_consent';
+const CONSENT_TTL = 24 * 60 * 60 * 1000;
+
 const App: React.FC = () => {
   const [image, setImage] = useState<LoadedImage | null>(null);
   const [options, setOptions] = useState<ProcessingOptions>({
@@ -85,7 +90,42 @@ const App: React.FC = () => {
   const [isGeneratingName, setIsGeneratingName] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
   const [downloadSuccess, setDownloadSuccess] = useState(false);
+  const [showCookieBanner, setShowCookieBanner] = useState(() => {
+    try {
+      const raw = localStorage.getItem(CONSENT_KEY);
+      if (!raw) return true;
+      const parsed = JSON.parse(raw);
+      const ts = typeof parsed?.timestamp === 'number' ? parsed.timestamp : 0;
+      return Date.now() - ts > CONSENT_TTL;
+    } catch {
+      return true;
+    }
+  });
+  const [showPrivacy, setShowPrivacy] = useState(false);
   const [isDraggingStage, setIsDraggingStage] = useState(false);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(CONSENT_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw);
+      const ts = typeof parsed?.timestamp === 'number' ? parsed.timestamp : 0;
+      const remaining = CONSENT_TTL - (Date.now() - ts);
+      if (remaining <= 0) {
+        setShowCookieBanner(true);
+        return;
+      }
+      const timer = window.setTimeout(() => setShowCookieBanner(true), remaining);
+      return () => window.clearTimeout(timer);
+    } catch {
+      setShowCookieBanner(true);
+    }
+  }, []);
+
+  const saveConsent = () => {
+    localStorage.setItem(CONSENT_KEY, JSON.stringify({ timestamp: Date.now() }));
+    setShowCookieBanner(false);
+  };
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const replaceInputRef = useRef<HTMLInputElement>(null);
@@ -474,7 +514,7 @@ const App: React.FC = () => {
               <div>
                 <h2 className="text-sm font-semibold text-zinc-200">Esportazione multi-formato</h2>
                 <p className="mt-1.5 text-sm text-zinc-500 leading-relaxed">
-                  Converti tra JPEG, PNG, WebP e PDF, con esportazione in documenti PDF pronti per la stampa in formato A4, Letter o su misura.
+                  Converti e scarica nelle stesse estensioni di caricamento: JPEG, PNG, WebP e PDF, con impaginazione per la stampa in formato A4, Letter o su misura.
                 </p>
               </div>
               <div>
@@ -913,19 +953,36 @@ const App: React.FC = () => {
         <div className="max-w-6xl mx-auto px-5 md:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-zinc-500">
           <span>PixelForge</span>
           <span>Elaborazione locale nel browser</span>
+          <span className="text-zinc-400">© 2026 PixelForge. Tutti i diritti riservati.</span>
+          <button
+            type="button"
+            onClick={() => setShowPrivacy(true)}
+            className="text-zinc-400 hover:text-white transition-colors hover:underline"
+          >
+            Privacy
+          </button>
           <a
             href="https://mtrdesign.me"
             target="_blank"
             rel="noopener noreferrer"
             className="text-zinc-400 hover:text-white transition-colors hover:underline"
           >
-            Progettata e curata da © 2026 mtrdesign.me
+            Progettata da mtrdesign.me
           </a>
         </div>
       </footer>
 
       {/* Hidden canvas for processing */}
       <canvas ref={canvasRef} className="hidden" />
+
+      {showCookieBanner && (
+        <CookieBanner
+          onAccept={saveConsent}
+          onReject={saveConsent}
+          onOpenPrivacy={() => setShowPrivacy(true)}
+        />
+      )}
+      <PrivacyPolicyModal open={showPrivacy} onClose={() => setShowPrivacy(false)} />
     </div>
   );
 };

@@ -1,11 +1,13 @@
 import React, { useCallback, useState } from 'react';
 import { Upload, ArrowUpRight } from 'lucide-react';
+import { Language, t } from '../i18n';
 
 interface DropzoneProps {
-  onImageSelected: (file: File) => void;
+  onImagesSelected: (files: File[]) => void;
+  language?: Language;
 }
 
-export const Dropzone: React.FC<DropzoneProps> = ({ onImageSelected }) => {
+export const Dropzone: React.FC<DropzoneProps> = ({ onImagesSelected, language = 'it' as Language }) => {
   const [isDragging, setIsDragging] = useState(false);
 
   const handleDragOver = useCallback((e: React.DragEvent) => {
@@ -26,22 +28,22 @@ export const Dropzone: React.FC<DropzoneProps> = ({ onImageSelected }) => {
       e.stopPropagation();
       setIsDragging(false);
 
-      const files = e.dataTransfer.files;
-      if (files && files.length > 0) {
-        const file = files[0];
-        if (file.type.startsWith('image/')) {
-          onImageSelected(file);
-        }
+      const files = Array.from(e.dataTransfer.files || []) as File[];
+      const imageFiles = files.filter((file) => file.type.startsWith('image/'));
+      if (imageFiles.length > 0) {
+        onImagesSelected(imageFiles);
       }
     },
-    [onImageSelected]
+    [onImagesSelected]
   );
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files.length > 0) {
-      onImageSelected(e.target.files[0]);
-      e.target.value = '';
+    const files = Array.from(e.target.files || []) as File[];
+    const imageFiles = files.filter((file) => file.type.startsWith('image/'));
+    if (imageFiles.length > 0) {
+      onImagesSelected(imageFiles);
     }
+    e.target.value = '';
   };
 
   return (
@@ -84,7 +86,8 @@ export const Dropzone: React.FC<DropzoneProps> = ({ onImageSelected }) => {
       <input
         type="file"
         accept="image/png,image/jpeg,image/webp,image/*"
-        aria-label="Seleziona un'immagine da convertire"
+        multiple
+        aria-label={t(language, 'chooseFile')}
         className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
         onChange={handleInputChange}
       />
@@ -101,20 +104,20 @@ export const Dropzone: React.FC<DropzoneProps> = ({ onImageSelected }) => {
         </div>
 
         <p className="font-display text-xl md:text-2xl font-semibold tracking-tight text-zinc-100">
-          {isDragging ? 'Rilascia per aprire l’immagine' : 'Trascina qui la tua immagine'}
+          {isDragging ? t(language, 'dropTitleDragging') : t(language, 'dropTitle')}
         </p>
 
         <p className="mt-2 text-sm text-zinc-400 max-w-md leading-relaxed">
-          Oppure clicca in un punto qualsiasi del riquadro per sfogliare i file dal dispositivo.
+          {t(language, 'dropHint')}
         </p>
 
         <div className="mt-6 inline-flex items-center gap-1.5 text-sm font-medium text-blue-400 group-hover:text-blue-300 transition-colors">
-          <span>Scegli file</span>
+          <span>{t(language, 'chooseFile')}</span>
           <ArrowUpRight size={15} className="transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
         </div>
 
         <p className="mt-8 text-xs font-mono text-zinc-500 tracking-wide">
-          PNG · JPG · WebP
+          {t(language, 'formats')}
         </p>
       </div>
     </div>

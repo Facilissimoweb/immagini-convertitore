@@ -1,0 +1,16 @@
+{
+  "name": "PixelForge - Convertitore Immagini",
+  "short_name": "PixelForge",
+  "description": "Convertitore ed editor di immagini nel browser.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0B0C0E",
+  "theme_color": "#0B0C0E",
+  "icons": [
+    {
+      "src": "/pixel-bg.webp",
+      "sizes": "512x512",
+      "type": "image/webp"
+    }
+  ]
+}

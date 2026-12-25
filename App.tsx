@@ -445,7 +445,7 @@ const App: React.FC = () => {
               <div>
                 <h2 className="text-sm font-semibold text-zinc-200">Esportazione multi-formato</h2>
                 <p className="mt-1.5 text-sm text-zinc-500 leading-relaxed">
-                  Passa da PNG, JPG e WebP a documenti PDF pronti per la stampa in formato A4, Letter o su misura.
+                  Converti tra JPEG, PNG, WebP e PDF, con esportazione in documenti PDF pronti per la stampa in formato A4, Letter o su misura.
                 </p>
               </div>
               <div>

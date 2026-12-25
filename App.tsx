@@ -730,7 +730,11 @@ const App: React.FC = () => {
   }, [image, currentDimensions.width]);
 
   return (
-    <div className="min-h-screen flex flex-col text-zinc-100 relative z-10">
+    <div
+      className={`min-h-screen flex flex-col text-zinc-100 relative z-10 ${
+        showCookieBanner ? 'pb-28 sm:pb-20' : ''
+      }`}
+    >
       <div
         aria-hidden="true"
         className="fixed inset-0 pointer-events-none overflow-hidden"
@@ -759,7 +763,7 @@ const App: React.FC = () => {
           />
         ))}
       </div>
-      <header className="w-full border-b border-white/[0.07] bg-[#0B0C0E]/80 backdrop-blur-md">
+      <header className="relative z-10 w-full border-b border-white/[0.07] bg-[#0B0C0E]/80 backdrop-blur-md">
         <div className="max-w-6xl mx-auto px-5 md:px-8 h-16 flex items-center justify-between gap-8">
           <button
             type="button"
@@ -808,7 +812,7 @@ const App: React.FC = () => {
         </div>
       </header>
 
-      <main className="flex-1 w-full max-w-6xl mx-auto px-5 md:px-8 py-10 md:py-14 flex flex-col">
+      <main className="relative z-10 flex-1 w-full max-w-6xl mx-auto px-5 md:px-8 py-10 md:py-14 flex flex-col">
         {images.length === 0 ? (
           <div className="flex-1 flex flex-col justify-center animate-studio-in">
             <div className="max-w-2xl mb-10">
@@ -1444,7 +1448,7 @@ const App: React.FC = () => {
         </div>
       )}
 
-      <footer className="w-full border-t border-white/[0.06] py-5">
+      <footer className="relative z-10 w-full border-t border-white/[0.06] py-5">
         <div className="max-w-6xl mx-auto px-5 md:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-zinc-500">
           <span>PixelForge</span>
           <span>{t(language, 'localProcessing')}</span>

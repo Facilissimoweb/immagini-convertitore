@@ -378,23 +378,23 @@ const App: React.FC = () => {
   }, [image, currentDimensions.width]);
 
   return (
-    <div className="min-h-screen flex flex-col text-zinc-100">
+    <div className="min-h-screen flex flex-col text-zinc-100 relative z-10">
       {/* Pixel-art background layer */}
       <div
         aria-hidden="true"
-        className="fixed inset-0 -z-10 pointer-events-none"
+        className="fixed inset-0 pointer-events-none"
         style={{
+          zIndex: 0,
           backgroundImage:
-            "url(/pixel-bg.webp), linear-gradient(180deg, rgba(11,12,14,0.55) 0%, rgba(11,12,14,0.9) 100%)",
+            "url(/pixel-bg.webp), linear-gradient(180deg, rgba(11,12,14,0.45) 0%, rgba(11,12,14,0.85) 100%)",
           backgroundSize: 'cover, cover',
           backgroundPosition: 'center, center',
           backgroundRepeat: 'no-repeat, no-repeat',
-          opacity: 0.28,
           imageRendering: 'pixelated',
         }}
       />
       {/* Floating pixel sparkles */}
-      <div aria-hidden="true" className="fixed inset-0 -z-10 pointer-events-none overflow-hidden">
+      <div aria-hidden="true" className="fixed inset-0 pointer-events-none overflow-hidden" style={{ zIndex: 0 }}>
         {Array.from({ length: 12 }).map((_, i) => (
           <span
             key={i}

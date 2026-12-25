@@ -8,6 +8,13 @@ export interface ImageDimensions {
   height: number;
 }
 
+export interface CropRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface ProcessingOptions {
   format: ImageFormat;
   quality: number; // 0 to 1
@@ -17,6 +24,12 @@ export interface ProcessingOptions {
   pdfPageSize: PdfPageSize;
   pdfOrientation: PdfOrientation;
   pdfMargin: number; // in mm for fixed page sizes
+  targetSizeKB: number;
+  enableTargetSize: boolean;
+  rotation: number;
+  flipH: boolean;
+  flipV: boolean;
+  crop: CropRect | null;
 }
 
 export interface LoadedImage {

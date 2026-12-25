@@ -1444,8 +1444,8 @@ const App: React.FC = () => {
         </div>
       )}
 
-      <footer className="w-full border-t border-white/[0.06] py-5">
-        <div className="max-w-6xl mx-auto px-5 md:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-zinc-500">
+      <footer className={`w-full border-t border-white/[0.06] py-5 ${showCookieBanner ? 'mb-24' : ''}`}>
+        <div className="max-w-6xl mx-auto px-5 md:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-sm text-zinc-400">
           <span>PixelForge</span>
           <span>{t(language, 'localProcessing')}</span>
           <span className="text-zinc-400">{t(language, 'copyright')}</span>

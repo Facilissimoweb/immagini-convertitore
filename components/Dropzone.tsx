@@ -1,55 +1,121 @@
-import React, { useCallback } from 'react';
-import { Upload } from 'lucide-react';
+import React, { useCallback, useState } from 'react';
+import { Upload, ArrowUpRight } from 'lucide-react';
 
 interface DropzoneProps {
   onImageSelected: (file: File) => void;
 }
 
 export const Dropzone: React.FC<DropzoneProps> = ({ onImageSelected }) => {
+  const [isDragging, setIsDragging] = useState(false);
+
   const handleDragOver = useCallback((e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    setIsDragging(true);
   }, []);
 
-  const handleDrop = useCallback((e: React.DragEvent) => {
+  const handleDragLeave = useCallback((e: React.DragEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    
-    const files = e.dataTransfer.files;
-    if (files && files.length > 0) {
-      const file = files[0];
-      if (file.type.startsWith('image/')) {
-        onImageSelected(file);
+    setIsDragging(false);
+  }, []);
+
+  const handleDrop = useCallback(
+    (e: React.DragEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setIsDragging(false);
+
+      const files = e.dataTransfer.files;
+      if (files && files.length > 0) {
+        const file = files[0];
+        if (file.type.startsWith('image/')) {
+          onImageSelected(file);
+        }
       }
-    }
-  }, [onImageSelected]);
+    },
+    [onImageSelected]
+  );
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files.length > 0) {
       onImageSelected(e.target.files[0]);
+      e.target.value = '';
     }
   };
 
   return (
-    <div 
-      className="w-full h-64 border-2 border-dashed border-slate-600 hover:border-indigo-500 rounded-xl flex flex-col items-center justify-center cursor-pointer bg-slate-800/50 hover:bg-slate-800 transition-colors group relative overflow-hidden"
+    <div
+      className={`group relative w-full min-h-[340px] md:min-h-[380px] rounded-2xl border transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] flex flex-col items-center justify-center cursor-pointer overflow-hidden ${
+        isDragging
+          ? 'border-blue-500 bg-blue-500/[0.06]'
+          : 'border-white/[0.12] hover:border-white/[0.24] bg-[#111316]'
+      }`}
       onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
-      <input 
-        type="file" 
-        accept="image/*" 
+      {/* Subtle precision corner registration marks */}
+      <span
+        aria-hidden="true"
+        className={`pointer-events-none absolute top-5 left-5 w-4 h-4 border-t border-l transition-colors duration-200 ${
+          isDragging ? 'border-blue-400' : 'border-white/25 group-hover:border-white/50'
+        }`}
+      />
+      <span
+        aria-hidden="true"
+        className={`pointer-events-none absolute top-5 right-5 w-4 h-4 border-t border-r transition-colors duration-200 ${
+          isDragging ? 'border-blue-400' : 'border-white/25 group-hover:border-white/50'
+        }`}
+      />
+      <span
+        aria-hidden="true"
+        className={`pointer-events-none absolute bottom-5 left-5 w-4 h-4 border-b border-l transition-colors duration-200 ${
+          isDragging ? 'border-blue-400' : 'border-white/25 group-hover:border-white/50'
+        }`}
+      />
+      <span
+        aria-hidden="true"
+        className={`pointer-events-none absolute bottom-5 right-5 w-4 h-4 border-b border-r transition-colors duration-200 ${
+          isDragging ? 'border-blue-400' : 'border-white/25 group-hover:border-white/50'
+        }`}
+      />
+
+      <input
+        type="file"
+        accept="image/png,image/jpeg,image/webp,image/*"
+        aria-label="Seleziona un'immagine da convertire"
         className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
         onChange={handleInputChange}
       />
-      
-      <div className="z-0 flex flex-col items-center text-slate-400 group-hover:text-indigo-400 transition-colors">
-        <div className="p-4 bg-slate-800 rounded-full mb-4 shadow-xl group-hover:scale-110 transition-transform duration-200">
-          <Upload size={32} />
+
+      <div className="pointer-events-none z-0 flex flex-col items-center px-6 text-center">
+        <div
+          className={`w-14 h-14 rounded-xl border flex items-center justify-center mb-6 transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+            isDragging
+              ? 'bg-blue-600 border-blue-400 text-white scale-105'
+              : 'bg-[#181B20] border-white/10 text-zinc-200 group-hover:border-white/25 group-hover:-translate-y-0.5'
+          }`}
+        >
+          <Upload size={22} strokeWidth={1.75} />
         </div>
-        <p className="text-lg font-medium">Trascina un'immagine qui</p>
-        <p className="text-sm mt-2 text-slate-500">oppure clicca per selezionare</p>
-        <p className="text-xs mt-4 text-slate-600 bg-slate-900/50 px-3 py-1 rounded-full border border-slate-700">Supporta PNG, JPG, WEBP</p>
+
+        <p className="font-display text-xl md:text-2xl font-semibold tracking-tight text-zinc-100">
+          {isDragging ? 'Rilascia per aprire l’immagine' : 'Trascina qui la tua immagine'}
+        </p>
+
+        <p className="mt-2 text-sm text-zinc-400 max-w-md leading-relaxed">
+          Oppure clicca in un punto qualsiasi del riquadro per sfogliare i file dal dispositivo.
+        </p>
+
+        <div className="mt-6 inline-flex items-center gap-1.5 text-sm font-medium text-blue-400 group-hover:text-blue-300 transition-colors">
+          <span>Scegli file</span>
+          <ArrowUpRight size={15} className="transition-transform duration-150 group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
+        </div>
+
+        <p className="mt-8 text-xs font-mono text-zinc-500 tracking-wide">
+          PNG · JPG · WebP
+        </p>
       </div>
     </div>
   );

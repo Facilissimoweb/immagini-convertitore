@@ -1,10 +1,73 @@
-import React, { useState, useRef } from 'react';
-import { Download, Sparkles, Image as ImageIcon, Trash2, RefreshCw, ZoomIn, FileText } from 'lucide-react';
+import React, { useState, useRef, useMemo } from 'react';
+import {
+  Download,
+  Sparkles,
+  Trash2,
+  Link2,
+  Unlink2,
+  Upload,
+  Check,
+  RotateCcw,
+} from 'lucide-react';
 import { jsPDF } from 'jspdf';
 import { Dropzone } from './components/Dropzone';
 import { Button } from './components/Button';
-import { LoadedImage, ProcessingOptions, ImageFormat, PdfPageSize, PdfOrientation } from './types';
+import {
+  LoadedImage,
+  ProcessingOptions,
+  ImageFormat,
+  PdfPageSize,
+  PdfOrientation,
+} from './types';
 import { generateSmartFilename } from './services/geminiService';
+
+const FORMAT_OPTIONS: { value: ImageFormat; label: string; ext: string }[] = [
+  { value: 'image/jpeg', label: 'JPEG', ext: 'jpg' },
+  { value: 'image/png', label: 'PNG', ext: 'png' },
+  { value: 'image/webp', label: 'WebP', ext: 'webp' },
+  { value: 'application/pdf', label: 'PDF', ext: 'pdf' },
+];
+
+const PDF_PAGE_SIZES: { value: PdfPageSize; label: string }[] = [
+  { value: 'a4', label: 'A4' },
+  { value: 'letter', label: 'Letter' },
+  { value: 'fit', label: 'Adatta' },
+];
+
+const PDF_ORIENTATIONS: { value: PdfOrientation; label: string }[] = [
+  { value: 'auto', label: 'Auto' },
+  { value: 'portrait', label: 'Verticale' },
+  { value: 'landscape', label: 'Orizzontale' },
+];
+
+const PDF_MARGINS: { value: number; label: string }[] = [
+  { value: 0, label: '0 mm' },
+  { value: 10, label: '10 mm' },
+  { value: 20, label: '20 mm' },
+];
+
+const SCALE_PRESETS = [1, 0.75, 0.5, 0.25];
+
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${bytes} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb.toFixed(kb >= 100 ? 0 : 1)} KB`;
+  return `${(kb / 1024).toFixed(2)} MB`;
+}
+
+function getFormatShortLabel(mime: string): string {
+  if (!mime) return 'IMG';
+  const sub = mime.split('/')[1] || mime;
+  if (sub === 'jpeg') return 'JPG';
+  return sub.toUpperCase();
+}
+
+function getExtension(format: ImageFormat): string {
+  if (format === 'application/pdf') return 'pdf';
+  if (format === 'image/jpeg') return 'jpg';
+  return format.split('/')[1];
+}
 
 const App: React.FC = () => {
   const [image, setImage] = useState<LoadedImage | null>(null);
@@ -16,14 +79,16 @@ const App: React.FC = () => {
     filename: 'immagine-modificata',
     pdfPageSize: 'a4',
     pdfOrientation: 'auto',
-    pdfMargin: 10
+    pdfMargin: 10,
   });
-  
+
   const [isGeneratingName, setIsGeneratingName] = useState(false);
   const [isProcessing, setIsProcessing] = useState(false);
-  
-  // Ref for the hidden canvas used for processing
+  const [downloadSuccess, setDownloadSuccess] = useState(false);
+  const [isDraggingStage, setIsDraggingStage] = useState(false);
+
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const replaceInputRef = useRef<HTMLInputElement>(null);
 
   const handleImageSelect = (file: File) => {
     const reader = new FileReader();
@@ -32,17 +97,19 @@ const App: React.FC = () => {
       const img = new Image();
       img.onload = () => {
         const initialDims = { width: img.width, height: img.height };
+        const baseName = file.name.replace(/\.[^/.]+$/, '').trim() || 'immagine';
         setImage({
           file,
           previewUrl: result,
           originalDimensions: initialDims,
-          base64Data: result
+          base64Data: result,
         });
-        setOptions(prev => ({
+        setOptions((prev) => ({
           ...prev,
           dimensions: initialDims,
-          filename: file.name.split('.')[0]
+          filename: baseName,
         }));
+        setDownloadSuccess(false);
       };
       img.src = result;
     };
@@ -51,44 +118,56 @@ const App: React.FC = () => {
 
   const handleDimensionChange = (type: 'width' | 'height', value: number) => {
     if (!image) return;
+    const safeVal = Math.max(0, value);
 
-    if (options.maintainAspectRatio) {
+    if (options.maintainAspectRatio && image.originalDimensions.width > 0 && image.originalDimensions.height > 0) {
       const ratio = image.originalDimensions.width / image.originalDimensions.height;
       if (type === 'width') {
-        setOptions(prev => ({
+        setOptions((prev) => ({
           ...prev,
           dimensions: {
-            width: value,
-            height: Math.round(value / ratio)
-          }
+            width: safeVal,
+            height: Math.round(safeVal / ratio),
+          },
         }));
       } else {
-        setOptions(prev => ({
+        setOptions((prev) => ({
           ...prev,
           dimensions: {
-            width: Math.round(value * ratio),
-            height: value
-          }
+            width: Math.round(safeVal * ratio),
+            height: safeVal,
+          },
         }));
       }
     } else {
-      setOptions(prev => ({
+      setOptions((prev) => ({
         ...prev,
         dimensions: {
           ...prev.dimensions,
-          [type]: value
-        }
+          [type]: safeVal,
+        },
       }));
     }
   };
 
+  const applyScalePreset = (factor: number) => {
+    if (!image) return;
+    setOptions((prev) => ({
+      ...prev,
+      dimensions: {
+        width: Math.max(1, Math.round(image.originalDimensions.width * factor)),
+        height: Math.max(1, Math.round(image.originalDimensions.height * factor)),
+      },
+    }));
+  };
+
   const generateAIName = async () => {
     if (!image || !image.base64Data) return;
-    
+
     setIsGeneratingName(true);
     try {
       const newName = await generateSmartFilename(image.base64Data, image.file.type);
-      setOptions(prev => ({ ...prev, filename: newName }));
+      setOptions((prev) => ({ ...prev, filename: newName }));
     } catch (error) {
       console.error(error);
     } finally {
@@ -98,22 +177,27 @@ const App: React.FC = () => {
 
   const handleDownload = () => {
     if (!canvasRef.current || !image) return;
-    
+
     setIsProcessing(true);
-    
+    setDownloadSuccess(false);
+
     const canvas = canvasRef.current;
     const ctx = canvas.getContext('2d');
-    
-    if (!ctx) return;
 
-    // Set canvas size to target dimensions (fallback to original if invalid)
-    const targetWidth = options.dimensions.width > 0 ? options.dimensions.width : image.originalDimensions.width;
-    const targetHeight = options.dimensions.height > 0 ? options.dimensions.height : image.originalDimensions.height;
+    if (!ctx) {
+      setIsProcessing(false);
+      return;
+    }
+
+    const targetWidth =
+      options.dimensions.width > 0 ? options.dimensions.width : image.originalDimensions.width;
+    const targetHeight =
+      options.dimensions.height > 0 ? options.dimensions.height : image.originalDimensions.height;
     canvas.width = targetWidth;
     canvas.height = targetHeight;
 
     const img = new Image();
-    img.crossOrigin = "anonymous";
+    img.crossOrigin = 'anonymous';
     img.onerror = () => {
       setIsProcessing(false);
     };
@@ -121,17 +205,13 @@ const App: React.FC = () => {
       try {
         ctx.clearRect(0, 0, targetWidth, targetHeight);
 
-        // Fill white background for formats that don't support transparency (JPEG / PDF)
         if (options.format === 'image/jpeg' || options.format === 'application/pdf') {
           ctx.fillStyle = '#ffffff';
           ctx.fillRect(0, 0, targetWidth, targetHeight);
         }
 
-        // High quality scaling
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
-
-        // Draw resized image
         ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
 
         const safeFilename = (options.filename || 'immagine-convertita').trim() || 'immagine-convertita';
@@ -153,7 +233,9 @@ const App: React.FC = () => {
           } else {
             const orientation =
               options.pdfOrientation === 'auto'
-                ? isLandscapeImg ? 'landscape' : 'portrait'
+                ? isLandscapeImg
+                  ? 'landscape'
+                  : 'portrait'
                 : options.pdfOrientation;
 
             const pdf = new jsPDF({
@@ -178,8 +260,7 @@ const App: React.FC = () => {
             pdf.save(`${safeFilename}.pdf`);
           }
         } else {
-          // Export raster image
-          const extension = options.format === 'image/jpeg' ? 'jpg' : options.format.split('/')[1];
+          const extension = getExtension(options.format);
           const dataUrl = canvas.toDataURL(options.format, options.quality);
 
           const link = document.createElement('a');
@@ -189,6 +270,9 @@ const App: React.FC = () => {
           link.click();
           document.body.removeChild(link);
         }
+
+        setDownloadSuccess(true);
+        window.setTimeout(() => setDownloadSuccess(false), 2600);
       } catch (error) {
         console.error('Error during conversion:', error);
       } finally {
@@ -200,6 +284,7 @@ const App: React.FC = () => {
 
   const reset = () => {
     setImage(null);
+    setDownloadSuccess(false);
     setOptions({
       format: 'image/jpeg',
       quality: 0.9,
@@ -208,236 +293,600 @@ const App: React.FC = () => {
       filename: '',
       pdfPageSize: 'a4',
       pdfOrientation: 'auto',
-      pdfMargin: 10
+      pdfMargin: 10,
     });
   };
 
+  const handleStageDragOver = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingStage(true);
+  };
+
+  const handleStageDragLeave = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingStage(false);
+  };
+
+  const handleStageDrop = (e: React.DragEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDraggingStage(false);
+    const file = e.dataTransfer.files?.[0];
+    if (file && file.type.startsWith('image/')) {
+      handleImageSelect(file);
+    }
+  };
+
+  const currentExt = getExtension(options.format);
+  const currentDimensions = image
+    ? {
+        width:
+          options.dimensions.width > 0 ? options.dimensions.width : image.originalDimensions.width,
+        height:
+          options.dimensions.height > 0
+            ? options.dimensions.height
+            : image.originalDimensions.height,
+      }
+    : { width: 0, height: 0 };
+
+  // Compute live PDF sheet preview geometry
+  const pdfSheetPreview = useMemo(() => {
+    if (!image || options.format !== 'application/pdf') return null;
+
+    if (options.pdfPageSize === 'fit') {
+      const ratio = currentDimensions.height > 0 ? currentDimensions.width / currentDimensions.height : 1;
+      return {
+        aspectRatio: `${currentDimensions.width} / ${currentDimensions.height}`,
+        isWiderThanStage: ratio >= 4 / 3,
+        paddingPercent: 0,
+        label: `Pagina su misura · ${currentDimensions.width} × ${currentDimensions.height} px`,
+      };
+    }
+
+    const isLandscapeImg = currentDimensions.width >= currentDimensions.height;
+    const effectiveOrientation =
+      options.pdfOrientation === 'auto'
+        ? isLandscapeImg
+          ? 'landscape'
+          : 'portrait'
+        : options.pdfOrientation;
+
+    const baseWidthMm = options.pdfPageSize === 'a4' ? 210 : 215.9;
+    const baseHeightMm = options.pdfPageSize === 'a4' ? 297 : 279.4;
+
+    const pageW = effectiveOrientation === 'landscape' ? baseHeightMm : baseWidthMm;
+    const pageH = effectiveOrientation === 'landscape' ? baseWidthMm : baseHeightMm;
+    const marginPercent = (options.pdfMargin / pageW) * 100;
+
+    return {
+      aspectRatio: `${pageW} / ${pageH}`,
+      isWiderThanStage: pageW / pageH >= 4 / 3,
+      paddingPercent: marginPercent,
+      label: `${options.pdfPageSize.toUpperCase()} · ${
+        effectiveOrientation === 'landscape' ? 'Orizzontale' : 'Verticale'
+      } · Margini ${options.pdfMargin} mm`,
+    };
+  }, [image, options.format, options.pdfPageSize, options.pdfOrientation, options.pdfMargin, currentDimensions.width, currentDimensions.height]);
+
+  const activeScaleFactor = useMemo(() => {
+    if (!image || image.originalDimensions.width === 0) return null;
+    const ratio = currentDimensions.width / image.originalDimensions.width;
+    const match = SCALE_PRESETS.find((preset) => Math.abs(preset - ratio) < 0.01);
+    return match ?? null;
+  }, [image, currentDimensions.width]);
+
   return (
-    <div className="min-h-screen p-4 md:p-8 flex flex-col max-w-7xl mx-auto">
-      <header className="mb-10 text-center">
-        <div className="inline-flex items-center justify-center p-3 bg-indigo-500/10 rounded-2xl mb-4 border border-indigo-500/20">
-          <RefreshCw className="w-8 h-8 text-indigo-400 mr-3" />
-          <h1 className="text-3xl md:text-4xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-indigo-400 to-cyan-400">
+    <div className="min-h-screen flex flex-col text-zinc-100">
+      {/* Clean single-row header */}
+      <header className="w-full border-b border-white/[0.07] bg-[#0B0C0E]/80 backdrop-blur-md">
+        <div className="max-w-6xl mx-auto px-5 md:px-8 h-16 flex items-center justify-between gap-8">
+          <button
+            type="button"
+            onClick={reset}
+            className="font-display text-xl font-semibold tracking-tight text-white whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-md"
+          >
             PixelForge
-          </h1>
+          </button>
+
+          {image ? (
+            <div className="flex items-center gap-2 shrink-0">
+              <input
+                ref={replaceInputRef}
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) handleImageSelect(file);
+                  e.target.value = '';
+                }}
+              />
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => replaceInputRef.current?.click()}
+                icon={<Upload size={14} />}
+              >
+                Nuova immagine
+              </Button>
+            </div>
+          ) : (
+            <span className="text-xs text-zinc-500 whitespace-nowrap shrink-0 hidden sm:inline">
+              Convertitore immagini e PDF
+            </span>
+          )}
         </div>
-        <p className="text-slate-400 max-w-lg mx-auto">
-          Converti formati, ridimensiona e rinomina le tue immagini intelligentemente con l'aiuto dell'AI.
-        </p>
       </header>
 
-      <main className="flex-1 w-full max-w-5xl mx-auto">
+      <main className="flex-1 w-full max-w-6xl mx-auto px-5 md:px-8 py-10 md:py-14 flex flex-col">
         {!image ? (
-          <div className="animate-fade-in-up">
+          <div className="flex-1 flex flex-col justify-center animate-studio-in">
+            <div className="max-w-2xl mb-10">
+              <h1
+                className="font-display font-semibold text-white tracking-tight leading-[1.08]"
+                style={{
+                  fontSize: 'clamp(2.25rem, 4.4vw, 3.5rem)',
+                  textWrap: 'balance',
+                }}
+              >
+                Prepara le tue immagini per il web o la stampa.
+              </h1>
+              <p className="mt-4 text-base md:text-lg text-zinc-400 leading-relaxed max-w-xl">
+                Converti in JPEG, PNG, WebP o PDF con impaginazione reale, ridimensiona con precisione e genera nomi file descrittivi con l’AI.
+              </p>
+            </div>
+
             <Dropzone onImageSelected={handleImageSelect} />
+
+            {/* Clean unboxed capabilities strip */}
+            <div className="mt-10 pt-8 border-t border-white/[0.08] grid grid-cols-1 md:grid-cols-3 gap-8">
+              <div>
+                <h2 className="text-sm font-semibold text-zinc-200">Esportazione multi-formato</h2>
+                <p className="mt-1.5 text-sm text-zinc-500 leading-relaxed">
+                  Passa da PNG, JPG e WebP a documenti PDF pronti per la stampa in formato A4, Letter o su misura.
+                </p>
+              </div>
+              <div>
+                <h2 className="text-sm font-semibold text-zinc-200">Controllo dimensionale</h2>
+                <p className="mt-1.5 text-sm text-zinc-500 leading-relaxed">
+                  Imposta larghezza e altezza esatte con blocco delle proporzioni e ridimensionamento rapido in percentuale.
+                </p>
+              </div>
+              <div>
+                <h2 className="text-sm font-semibold text-zinc-200">Nomi file intelligenti</h2>
+                <p className="mt-1.5 text-sm text-zinc-500 leading-relaxed">
+                  L’AI analizza il soggetto della foto per suggerire un nome file ordinato e pronto per la pubblicazione.
+                </p>
+              </div>
+            </div>
           </div>
         ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 animate-fade-in">
-            {/* Preview Column */}
-            <div className="flex flex-col gap-4">
-              <div className="relative group bg-slate-900 rounded-xl overflow-hidden shadow-2xl border border-slate-700 aspect-square md:aspect-video flex items-center justify-center">
-                <div className="absolute inset-0 bg-[url('https://grainy-gradients.vercel.app/noise.svg')] opacity-20 pointer-events-none"></div>
-                <img 
-                  src={image.previewUrl} 
-                  alt="Preview" 
-                  className="max-w-full max-h-full object-contain p-2"
-                />
-                <div className="absolute top-4 left-4 bg-black/60 backdrop-blur-md px-3 py-1 rounded-full text-xs font-mono text-white border border-white/10">
-                  {image.originalDimensions.width} x {image.originalDimensions.height} px
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start animate-studio-in">
+            {/* Left: Preview Stage */}
+            <div className="lg:col-span-7 flex flex-col gap-4">
+              <div
+                onDragOver={handleStageDragOver}
+                onDragLeave={handleStageDragLeave}
+                onDrop={handleStageDrop}
+                className={`relative w-full rounded-2xl border overflow-hidden transition-colors duration-200 ${
+                  isDraggingStage
+                    ? 'border-blue-500 bg-blue-500/[0.06]'
+                    : 'border-white/[0.09] darkroom-grid'
+                }`}
+              >
+                <div className="aspect-[4/3] w-full flex items-center justify-center p-6 md:p-10">
+                  {options.format === 'application/pdf' && pdfSheetPreview ? (
+                    <div className="w-full h-full flex flex-col items-center justify-center gap-3">
+                      <div
+                        className="bg-white shadow-[0_20px_50px_rgba(0,0,0,0.55)] ring-1 ring-black/10 flex items-center justify-center overflow-hidden transition-all duration-200"
+                        style={{
+                          aspectRatio: pdfSheetPreview.aspectRatio,
+                          width: pdfSheetPreview.isWiderThanStage ? '92%' : 'auto',
+                          height: pdfSheetPreview.isWiderThanStage ? 'auto' : '94%',
+                          maxHeight: '100%',
+                          maxWidth: '100%',
+                          padding: `${pdfSheetPreview.paddingPercent}%`,
+                        }}
+                      >
+                        <img
+                          src={image.previewUrl}
+                          alt="Anteprima pagina PDF"
+                          className="w-full h-full object-contain block"
+                        />
+                      </div>
+                    </div>
+                  ) : (
+                    <img
+                      src={image.previewUrl}
+                      alt="Anteprima immagine"
+                      className="max-w-full max-h-full object-contain shadow-[0_12px_40px_rgba(0,0,0,0.45)]"
+                    />
+                  )}
                 </div>
+
+                {isDraggingStage && (
+                  <div className="absolute inset-0 bg-[#0B0C0E]/75 backdrop-blur-sm flex items-center justify-center">
+                    <p className="font-display text-lg font-medium text-blue-300">
+                      Rilascia per sostituire l’immagine
+                    </p>
+                  </div>
+                )}
               </div>
-              
-              <div className="flex gap-2">
-                 <Button variant="secondary" onClick={reset} className="flex-1" icon={<Trash2 size={18} />}>
-                   Rimuovi
-                 </Button>
+
+              {/* Clean unboxed file metadata bar */}
+              <div className="flex flex-wrap items-center justify-between gap-4 px-1 pt-1">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-zinc-200 truncate max-w-md">
+                    {image.file.name}
+                  </p>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-mono text-zinc-500 tabular-nums">
+                    <span>{getFormatShortLabel(image.file.type)}</span>
+                    <span aria-hidden="true">·</span>
+                    <span>
+                      {image.originalDimensions.width} × {image.originalDimensions.height} px
+                    </span>
+                    <span aria-hidden="true">·</span>
+                    <span>{formatBytes(image.file.size)}</span>
+                  </div>
+                  {options.format === 'application/pdf' && pdfSheetPreview && (
+                    <p className="mt-1 text-xs text-zinc-400">{pdfSheetPreview.label}</p>
+                  )}
+                </div>
+
+                <Button
+                  variant="danger"
+                  size="sm"
+                  onClick={reset}
+                  icon={<Trash2 size={14} />}
+                >
+                  Rimuovi
+                </Button>
               </div>
             </div>
 
-            {/* Controls Column */}
-            <div className="bg-slate-800/50 backdrop-blur-xl border border-slate-700 p-6 rounded-2xl shadow-xl flex flex-col gap-8">
-              
-              {/* Resize Section */}
-              <section>
-                <h3 className="text-lg font-semibold text-white mb-4 flex items-center">
-                  <ZoomIn size={20} className="mr-2 text-indigo-400" />
-                  Ridimensionamento
-                </h3>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-medium text-slate-400 mb-1">Larghezza (px)</label>
-                    <input
-                      type="number"
-                      value={options.dimensions.width}
-                      onChange={(e) => handleDimensionChange('width', parseInt(e.target.value) || 0)}
-                      className="w-full bg-slate-900 border border-slate-600 rounded-lg px-3 py-2 text-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-400 mb-1">Altezza (px)</label>
-                    <input
-                      type="number"
-                      value={options.dimensions.height}
-                      onChange={(e) => handleDimensionChange('height', parseInt(e.target.value) || 0)}
-                      className="w-full bg-slate-900 border border-slate-600 rounded-lg px-3 py-2 text-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none transition-all"
-                    />
-                  </div>
-                </div>
-                <div className="mt-3 flex items-center">
-                  <input
-                    type="checkbox"
-                    id="aspect"
-                    checked={options.maintainAspectRatio}
-                    onChange={(e) => setOptions(prev => ({ ...prev, maintainAspectRatio: e.target.checked }))}
-                    className="rounded border-slate-600 bg-slate-900 text-indigo-500 focus:ring-indigo-500 h-4 w-4"
-                  />
-                  <label htmlFor="aspect" className="ml-2 text-sm text-slate-300 cursor-pointer">
-                    Mantieni proporzioni
-                  </label>
-                </div>
-              </section>
+            {/* Right: Inspector Panel (single elevation surface with hairline dividers) */}
+            <aside className="lg:col-span-5 bg-[#121418] border border-white/[0.08] rounded-2xl overflow-hidden">
+              <div className="p-6 divide-y divide-white/[0.07]">
+                {/* Section 1: Output Format & Quality */}
+                <section className="pb-6">
+                  <h2 className="text-sm font-semibold text-zinc-100 mb-4">
+                    Formato di output
+                  </h2>
 
-              {/* Format Section */}
-              <section>
-                <h3 className="text-lg font-semibold text-white mb-4 flex items-center">
-                  <ImageIcon size={20} className="mr-2 text-indigo-400" />
-                  Formato & Qualità
-                </h3>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <label className="block text-xs font-medium text-slate-400 mb-1">Formato Output</label>
-                    <select
-                      value={options.format}
-                      onChange={(e) => setOptions(prev => ({ ...prev, format: e.target.value as ImageFormat }))}
-                      className="w-full bg-slate-900 border border-slate-600 rounded-lg px-3 py-2 text-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none"
-                    >
-                      <option value="image/jpeg">JPEG (Foto)</option>
-                      <option value="image/png">PNG (Trasparenza)</option>
-                      <option value="image/webp">WebP (Moderno)</option>
-                      <option value="application/pdf">PDF (Documento)</option>
-                    </select>
+                  <div
+                    role="tablist"
+                    aria-label="Formato di esportazione"
+                    className="grid grid-cols-4 gap-1 p-1 bg-[#0B0C0E] rounded-lg border border-white/[0.07]"
+                  >
+                    {FORMAT_OPTIONS.map((item) => {
+                      const active = options.format === item.value;
+                      return (
+                        <button
+                          key={item.value}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() =>
+                            setOptions((prev) => ({ ...prev, format: item.value }))
+                          }
+                          className={`py-2 px-2 rounded-md text-xs font-medium transition-all duration-150 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                            active
+                              ? 'bg-[#22262E] text-white shadow-sm'
+                              : 'text-zinc-400 hover:text-zinc-200'
+                          }`}
+                        >
+                          {item.label}
+                        </button>
+                      );
+                    })}
                   </div>
-                  
+
                   {options.format !== 'image/png' && (
-                    <div>
-                      <label className="block text-xs font-medium text-slate-400 mb-1">
-                        {options.format === 'application/pdf' ? 'Qualità immagine PDF' : 'Qualità'}: {Math.round(options.quality * 100)}%
-                      </label>
+                    <div className="mt-5">
+                      <div className="flex items-center justify-between mb-2.5">
+                        <label
+                          htmlFor="quality-range"
+                          className="text-xs font-medium text-zinc-400"
+                        >
+                          {options.format === 'application/pdf'
+                            ? 'Qualità immagine nel PDF'
+                            : 'Qualità compressione'}
+                        </label>
+                        <span className="text-xs font-mono text-zinc-200 tabular-nums">
+                          {Math.round(options.quality * 100)}%
+                        </span>
+                      </div>
                       <input
+                        id="quality-range"
                         type="range"
                         min="0.1"
                         max="1"
                         step="0.05"
                         value={options.quality}
-                        onChange={(e) => setOptions(prev => ({ ...prev, quality: parseFloat(e.target.value) }))}
-                        className="w-full h-2 bg-slate-700 rounded-lg appearance-none cursor-pointer accent-indigo-500"
+                        onChange={(e) =>
+                          setOptions((prev) => ({
+                            ...prev,
+                            quality: parseFloat(e.target.value),
+                          }))
+                        }
+                        className="w-full studio-range cursor-pointer"
                       />
                     </div>
                   )}
-                </div>
 
-                {options.format === 'application/pdf' && (
-                  <div className="mt-4 p-4 bg-slate-900/60 border border-slate-700 rounded-xl space-y-3">
-                    <div className="flex items-center text-sm font-medium text-indigo-300">
-                      <FileText size={16} className="mr-2" />
-                      Opzioni Pagina PDF
-                    </div>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {options.format === 'application/pdf' && (
+                    <div className="mt-5 pt-5 border-t border-white/[0.06] space-y-4">
                       <div>
-                        <label className="block text-xs font-medium text-slate-400 mb-1">Formato Pagina</label>
-                        <select
-                          value={options.pdfPageSize}
-                          onChange={(e) => setOptions(prev => ({ ...prev, pdfPageSize: e.target.value as PdfPageSize }))}
-                          className="w-full bg-slate-900 border border-slate-600 rounded-lg px-2.5 py-1.5 text-sm text-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none"
-                        >
-                          <option value="a4">A4</option>
-                          <option value="letter">Letter</option>
-                          <option value="fit">Adatta all'immagine</option>
-                        </select>
+                        <p className="text-xs font-medium text-zinc-400 mb-2">Formato pagina</p>
+                        <div className="grid grid-cols-3 gap-1 p-1 bg-[#0B0C0E] rounded-lg border border-white/[0.07]">
+                          {PDF_PAGE_SIZES.map((sz) => {
+                            const active = options.pdfPageSize === sz.value;
+                            return (
+                              <button
+                                key={sz.value}
+                                type="button"
+                                onClick={() =>
+                                  setOptions((prev) => ({ ...prev, pdfPageSize: sz.value }))
+                                }
+                                className={`py-1.5 px-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                                  active
+                                    ? 'bg-[#22262E] text-white'
+                                    : 'text-zinc-400 hover:text-zinc-200'
+                                }`}
+                              >
+                                {sz.label}
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
 
                       {options.pdfPageSize !== 'fit' && (
                         <>
                           <div>
-                            <label className="block text-xs font-medium text-slate-400 mb-1">Orientamento</label>
-                            <select
-                              value={options.pdfOrientation}
-                              onChange={(e) => setOptions(prev => ({ ...prev, pdfOrientation: e.target.value as PdfOrientation }))}
-                              className="w-full bg-slate-900 border border-slate-600 rounded-lg px-2.5 py-1.5 text-sm text-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none"
-                            >
-                              <option value="auto">Automatico</option>
-                              <option value="portrait">Verticale</option>
-                              <option value="landscape">Orizzontale</option>
-                            </select>
+                            <p className="text-xs font-medium text-zinc-400 mb-2">Orientamento</p>
+                            <div className="grid grid-cols-3 gap-1 p-1 bg-[#0B0C0E] rounded-lg border border-white/[0.07]">
+                              {PDF_ORIENTATIONS.map((ori) => {
+                                const active = options.pdfOrientation === ori.value;
+                                return (
+                                  <button
+                                    key={ori.value}
+                                    type="button"
+                                    onClick={() =>
+                                      setOptions((prev) => ({
+                                        ...prev,
+                                        pdfOrientation: ori.value,
+                                      }))
+                                    }
+                                    className={`py-1.5 px-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                                      active
+                                        ? 'bg-[#22262E] text-white'
+                                        : 'text-zinc-400 hover:text-zinc-200'
+                                    }`}
+                                  >
+                                    {ori.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
                           </div>
 
                           <div>
-                            <label className="block text-xs font-medium text-slate-400 mb-1">Margini</label>
-                            <select
-                              value={options.pdfMargin}
-                              onChange={(e) => setOptions(prev => ({ ...prev, pdfMargin: parseInt(e.target.value, 10) }))}
-                              className="w-full bg-slate-900 border border-slate-600 rounded-lg px-2.5 py-1.5 text-sm text-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none"
-                            >
-                              <option value={0}>Nessuno (0 mm)</option>
-                              <option value={10}>Standard (10 mm)</option>
-                              <option value={20}>Ampio (20 mm)</option>
-                            </select>
+                            <p className="text-xs font-medium text-zinc-400 mb-2">Margini</p>
+                            <div className="grid grid-cols-3 gap-1 p-1 bg-[#0B0C0E] rounded-lg border border-white/[0.07]">
+                              {PDF_MARGINS.map((m) => {
+                                const active = options.pdfMargin === m.value;
+                                return (
+                                  <button
+                                    key={m.value}
+                                    type="button"
+                                    onClick={() =>
+                                      setOptions((prev) => ({ ...prev, pdfMargin: m.value }))
+                                    }
+                                    className={`py-1.5 px-2 rounded-md text-xs font-medium font-mono tabular-nums transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                                      active
+                                        ? 'bg-[#22262E] text-white'
+                                        : 'text-zinc-400 hover:text-zinc-200'
+                                    }`}
+                                  >
+                                    {m.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
                           </div>
                         </>
                       )}
                     </div>
-                  </div>
-                )}
-              </section>
+                  )}
+                </section>
 
-              {/* Filename & AI Section */}
-              <section>
-                <h3 className="text-lg font-semibold text-white mb-4 flex items-center">
-                  <Sparkles size={20} className="mr-2 text-indigo-400" />
-                  Dettagli File
-                </h3>
-                <div className="flex flex-col gap-3">
-                  <label className="block text-xs font-medium text-slate-400">Nome File (senza estensione)</label>
-                  <div className="flex gap-2">
+                {/* Section 2: Dimensions */}
+                <section className="py-6">
+                  <div className="flex items-center justify-between mb-4">
+                    <h2 className="text-sm font-semibold text-zinc-100">Dimensioni</h2>
+                    {(currentDimensions.width !== image.originalDimensions.width ||
+                      currentDimensions.height !== image.originalDimensions.height) && (
+                      <button
+                        type="button"
+                        onClick={() => applyScalePreset(1)}
+                        className="inline-flex items-center gap-1 text-xs text-zinc-400 hover:text-zinc-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded"
+                      >
+                        <RotateCcw size={12} />
+                        <span>Ripristina</span>
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="flex items-end gap-2">
+                    <div className="flex-1 min-w-0">
+                      <label
+                        htmlFor="input-width"
+                        className="block text-xs font-medium text-zinc-400 mb-1.5"
+                      >
+                        Larghezza
+                      </label>
+                      <div className="relative">
+                        <input
+                          id="input-width"
+                          type="number"
+                          min={1}
+                          value={options.dimensions.width || ''}
+                          onChange={(e) =>
+                            handleDimensionChange('width', parseInt(e.target.value, 10) || 0)
+                          }
+                          className="w-full bg-[#0B0C0E] border border-white/[0.1] hover:border-white/[0.2] focus:border-blue-500 rounded-lg pl-3 pr-8 py-2 text-sm font-mono tabular-nums text-white outline-none transition-colors"
+                        />
+                        <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-mono text-zinc-500">
+                          px
+                        </span>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setOptions((prev) => ({
+                          ...prev,
+                          maintainAspectRatio: !prev.maintainAspectRatio,
+                        }))
+                      }
+                      aria-label={
+                        options.maintainAspectRatio
+                          ? 'Proporzioni bloccate'
+                          : 'Proporzioni sbloccate'
+                      }
+                      title={
+                        options.maintainAspectRatio
+                          ? 'Proporzioni bloccate'
+                          : 'Proporzioni sbloccate'
+                      }
+                      className={`mb-0.5 h-[38px] w-[38px] shrink-0 rounded-lg border flex items-center justify-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                        options.maintainAspectRatio
+                          ? 'bg-blue-500/15 border-blue-500/40 text-blue-400'
+                          : 'bg-[#0B0C0E] border-white/[0.1] text-zinc-500 hover:text-zinc-300'
+                      }`}
+                    >
+                      {options.maintainAspectRatio ? <Link2 size={15} /> : <Unlink2 size={15} />}
+                    </button>
+
+                    <div className="flex-1 min-w-0">
+                      <label
+                        htmlFor="input-height"
+                        className="block text-xs font-medium text-zinc-400 mb-1.5"
+                      >
+                        Altezza
+                      </label>
+                      <div className="relative">
+                        <input
+                          id="input-height"
+                          type="number"
+                          min={1}
+                          value={options.dimensions.height || ''}
+                          onChange={(e) =>
+                            handleDimensionChange('height', parseInt(e.target.value, 10) || 0)
+                          }
+                          className="w-full bg-[#0B0C0E] border border-white/[0.1] hover:border-white/[0.2] focus:border-blue-500 rounded-lg pl-3 pr-8 py-2 text-sm font-mono tabular-nums text-white outline-none transition-colors"
+                        />
+                        <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-mono text-zinc-500">
+                          px
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="mt-3 grid grid-cols-4 gap-1.5">
+                    {SCALE_PRESETS.map((factor) => {
+                      const active = activeScaleFactor === factor;
+                      return (
+                        <button
+                          key={factor}
+                          type="button"
+                          onClick={() => applyScalePreset(factor)}
+                          className={`py-1.5 rounded-md text-xs font-mono tabular-nums border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                            active
+                              ? 'bg-white/[0.08] border-white/[0.2] text-white'
+                              : 'bg-transparent border-white/[0.06] text-zinc-400 hover:text-zinc-200 hover:border-white/[0.14]'
+                          }`}
+                        >
+                          {Math.round(factor * 100)}%
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+
+                {/* Section 3: Filename & AI */}
+                <section className="py-6">
+                  <div className="flex items-center justify-between mb-3">
+                    <label
+                      htmlFor="input-filename"
+                      className="text-sm font-semibold text-zinc-100"
+                    >
+                      Nome file
+                    </label>
+                    <button
+                      type="button"
+                      onClick={generateAIName}
+                      disabled={isGeneratingName}
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-400 hover:text-blue-300 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded px-1 py-0.5"
+                    >
+                      <Sparkles
+                        size={13}
+                        className={isGeneratingName ? 'animate-pulse' : ''}
+                      />
+                      <span>{isGeneratingName ? 'Analisi…' : 'Suggerisci con AI'}</span>
+                    </button>
+                  </div>
+
+                  <div className="flex items-stretch rounded-lg border border-white/[0.1] hover:border-white/[0.2] focus-within:border-blue-500 bg-[#0B0C0E] overflow-hidden transition-colors">
                     <input
+                      id="input-filename"
                       type="text"
                       value={options.filename}
-                      onChange={(e) => setOptions(prev => ({ ...prev, filename: e.target.value }))}
-                      className="flex-1 bg-slate-900 border border-slate-600 rounded-lg px-3 py-2 text-white focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 outline-none"
+                      onChange={(e) =>
+                        setOptions((prev) => ({ ...prev, filename: e.target.value }))
+                      }
+                      className="flex-1 min-w-0 bg-transparent px-3 py-2.5 text-sm text-white placeholder-zinc-600 outline-none"
                       placeholder="nome-file"
                     />
-                    <Button 
-                      variant="primary" 
-                      onClick={generateAIName} 
-                      isLoading={isGeneratingName}
-                      title="Genera nome intelligente con AI"
-                      className="bg-gradient-to-r from-purple-600 to-pink-600 hover:from-purple-700 hover:to-pink-700 shadow-purple-500/20"
-                    >
-                      <Sparkles size={18} />
-                    </Button>
+                    <span className="flex items-center px-3 bg-white/[0.03] border-l border-white/[0.07] text-xs font-mono text-zinc-400 select-none">
+                      .{currentExt}
+                    </span>
                   </div>
-                  <p className="text-xs text-slate-500">
-                    Clicca la bacchetta magica per generare un nome SEO-friendly basato sul contenuto dell'immagine.
-                  </p>
+                </section>
+
+                {/* Primary Download Action */}
+                <div className="pt-6">
+                  <Button
+                    onClick={handleDownload}
+                    size="lg"
+                    className="w-full"
+                    isLoading={isProcessing}
+                    icon={
+                      downloadSuccess ? <Check size={18} /> : <Download size={18} />
+                    }
+                  >
+                    {downloadSuccess
+                      ? `${currentExt.toUpperCase()} scaricato`
+                      : `Esporta e scarica ${currentExt.toUpperCase()}`}
+                  </Button>
                 </div>
-              </section>
-
-              <div className="mt-auto pt-6 border-t border-slate-700">
-                <Button 
-                  onClick={handleDownload} 
-                  className="w-full py-4 text-lg shadow-xl shadow-indigo-500/20"
-                  icon={<Download size={24} />}
-                  isLoading={isProcessing}
-                >
-                  Converti e Scarica
-                </Button>
               </div>
-
-            </div>
+            </aside>
           </div>
         )}
       </main>
-      
+
+      <footer className="w-full border-t border-white/[0.06] py-5">
+        <div className="max-w-6xl mx-auto px-5 md:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-zinc-500">
+          <span>PixelForge</span>
+          <span>Elaborazione locale nel browser</span>
+        </div>
+      </footer>
+
       {/* Hidden canvas for processing */}
       <canvas ref={canvasRef} className="hidden" />
     </div>

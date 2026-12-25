@@ -1462,7 +1462,7 @@ const App: React.FC = () => {
             rel="noopener noreferrer"
             className="text-zinc-400 hover:text-white transition-colors hover:underline"
           >
-            Progettata e curata da © 2026 mtrdesign.me
+            {t(language, 'designedBy')}
           </a>
         </div>
       </footer>
@@ -1503,12 +1503,13 @@ const App: React.FC = () => {
 
       {showCookieBanner && (
         <CookieBanner
+          language={language}
           onAccept={saveConsent}
           onReject={saveConsent}
           onOpenPrivacy={() => setShowPrivacy(true)}
         />
       )}
-      <PrivacyPolicyModal open={showPrivacy} onClose={() => setShowPrivacy(false)} />
+      <PrivacyPolicyModal language={language} open={showPrivacy} onClose={() => setShowPrivacy(false)} />
     </div>
   );
 };

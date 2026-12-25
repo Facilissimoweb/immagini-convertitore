@@ -1,11 +1,13 @@
 import React from 'react';
+import { Language, t } from '../i18n';
 
 interface PrivacyPolicyModalProps {
+  language: Language;
   open: boolean;
   onClose: () => void;
 }
 
-export const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({ open, onClose }) => {
+export const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({ language, open, onClose }) => {
   if (!open) return null;
   return (
     <div
@@ -17,33 +19,21 @@ export const PrivacyPolicyModal: React.FC<PrivacyPolicyModalProps> = ({ open, on
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-lg font-semibold text-white">Privacy Policy</h2>
+          <h2 className="text-lg font-semibold text-white">{t(language, 'privacyTitle')}</h2>
           <button
             type="button"
             onClick={onClose}
             className="text-zinc-400 hover:text-white text-xl leading-none"
-            aria-label="Chiudi"
+            aria-label={t(language, 'close')}
           >
             ×
           </button>
         </div>
         <div className="space-y-3 leading-relaxed">
-          <p>
-            PixelForge elabora le immagini localmente nel browser. I file non vengono caricati su
-            server propri, salvo la funzione opzionale di suggerimento nome file con AI, che invia
-            l'immagine ai servizi Google Gemini.
-          </p>
-          <p>
-            Cookie: utilizziamo cookie tecnici necessari al funzionamento e, solo con consenso,
-            cookie analitici. Il consenso viene richiesto di nuovo ogni 24 ore.
-          </p>
-          <p>
-            I tuoi diritti: puoi richiedere accesso, rettifica o cancellazione dei dati contattando
-            il titolare. I dati analitici sono conservati per 24 ore.
-          </p>
-          <p className="text-xs text-zinc-500">
-            Ultimo aggiornamento: 25 dicembre 2026.
-          </p>
+          <p>{t(language, 'privacyBody1')}</p>
+          <p>{t(language, 'privacyBody2')}</p>
+          <p>{t(language, 'privacyBody3')}</p>
+          <p className="text-xs text-zinc-500">{t(language, 'privacyUpdated')}</p>
         </div>
       </div>
     </div>

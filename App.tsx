@@ -378,31 +378,24 @@ const App: React.FC = () => {
   }, [image, currentDimensions.width]);
 
   return (
-    <div className="min-h-screen flex flex-col text-zinc-100 relative overflow-hidden">
+    <div className="min-h-screen flex flex-col text-zinc-100">
       {/* Pixel-art background layer */}
       <div
         aria-hidden="true"
         className="fixed inset-0 -z-10 pointer-events-none"
         style={{
-          backgroundImage: 'url(/pixel-bg.webp)',
-          backgroundSize: 'cover',
-          backgroundPosition: 'center',
-          backgroundRepeat: 'no-repeat',
-          opacity: 0.22,
+          backgroundImage:
+            "url(/pixel-bg.webp), linear-gradient(180deg, rgba(11,12,14,0.55) 0%, rgba(11,12,14,0.9) 100%)",
+          backgroundSize: 'cover, cover',
+          backgroundPosition: 'center, center',
+          backgroundRepeat: 'no-repeat, no-repeat',
+          opacity: 0.28,
           imageRendering: 'pixelated',
-        }}
-      />
-      <div
-        aria-hidden="true"
-        className="fixed inset-0 -z-10 pointer-events-none"
-        style={{
-          background:
-            'radial-gradient(ellipse 80% 50% at 50% 0%, rgba(59,130,246,0.12), transparent 70%), linear-gradient(180deg, rgba(11,12,14,0.6) 0%, rgba(11,12,14,0.85) 100%)',
         }}
       />
       {/* Floating pixel sparkles */}
       <div aria-hidden="true" className="fixed inset-0 -z-10 pointer-events-none overflow-hidden">
-        {Array.from({ length: 18 }).map((_, i) => (
+        {Array.from({ length: 12 }).map((_, i) => (
           <span
             key={i}
             className="absolute block bg-blue-400/70 animate-pixel-float"
@@ -413,7 +406,6 @@ const App: React.FC = () => {
               top: `${(i * 53 + 7) % 100}%`,
               animationDelay: `${(i * 0.7) % 6}s`,
               animationDuration: `${6 + (i % 5)}s`,
-              imageRendering: 'pixelated',
             }}
           />
         ))}

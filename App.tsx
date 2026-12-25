@@ -352,13 +352,15 @@ const App: React.FC = () => {
     }
 
     const crop = options.crop;
-    const sx = crop ? Math.max(0, Math.min(crop.x, bitmap.width)) : 0;
-    const sy = crop ? Math.max(0, Math.min(crop.y, bitmap.height)) : 0;
-    const sw = crop
-      ? Math.max(1, Math.min(crop.width, bitmap.width - sx))
+    const hasCrop =
+      !!crop && crop.width > 0 && crop.height > 0;
+    const sx = hasCrop ? Math.max(0, Math.min(crop!.x, bitmap.width)) : 0;
+    const sy = hasCrop ? Math.max(0, Math.min(crop!.y, bitmap.height)) : 0;
+    const sw = hasCrop
+      ? Math.max(1, Math.min(crop!.width, bitmap.width - sx))
       : bitmap.width;
-    const sh = crop
-      ? Math.max(1, Math.min(crop.height, bitmap.height - sy))
+    const sh = hasCrop
+      ? Math.max(1, Math.min(crop!.height, bitmap.height - sy))
       : bitmap.height;
 
     const rotation = ((options.rotation % 360) + 360) % 360;
@@ -1277,37 +1279,60 @@ const App: React.FC = () => {
                       {t(language, 'flipV')}
                     </Button>
                   </div>
-                  <div className="grid grid-cols-2 gap-2">
-                    {(['cropX', 'cropY', 'cropW', 'cropH'] as const).map((key, idx) => {
-                      const field = ['x', 'y', 'width', 'height'][idx] as 'x' | 'y' | 'width' | 'height';
-                      const value = options.crop ? options.crop[field] : 0;
-                      return (
-                        <div key={key}>
-                          <label className="text-xs text-zinc-400">{t(language, key)}</label>
-                          <input
-                            type="number"
-                            min={0}
-                            value={value}
-                            onChange={(e) => {
-                              const v = parseInt(e.target.value, 10) || 0;
-                              setOptions((prev) => {
-                                const base = prev.crop || { x: 0, y: 0, width: 0, height: 0 };
-                                return { ...prev, crop: { ...base, [field]: v } };
-                              });
-                            }}
-                            className="w-full bg-[#0B0C0E] border border-white/[0.1] rounded-lg px-2 py-1.5 text-xs text-white"
-                          />
-                        </div>
-                      );
-                    })}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setOptions((prev) => ({ ...prev, crop: null }))}
-                    className="mt-2 text-xs text-zinc-400 hover:text-zinc-100"
-                  >
-                    {t(language, 'clearCrop')}
-                  </button>
+                  <label className="inline-flex items-center gap-2 text-xs text-zinc-400 mb-2">
+                    <input
+                      type="checkbox"
+                      checked={!!options.crop}
+                      onChange={(e) => {
+                        if (e.target.checked) {
+                          const dims = image?.originalDimensions || { width: 0, height: 0 };
+                          setOptions((prev) => ({
+                            ...prev,
+                            crop: {
+                              x: 0,
+                              y: 0,
+                              width: dims.width,
+                              height: dims.height,
+                            },
+                          }));
+                        } else {
+                          setOptions((prev) => ({ ...prev, crop: null }));
+                        }
+                      }}
+                    />
+                    {t(language, 'transforms')} crop
+                  </label>
+                  {options.crop && (
+                    <div className="grid grid-cols-2 gap-2">
+                      {(['cropX', 'cropY', 'cropW', 'cropH'] as const).map((key, idx) => {
+                        const field = ['x', 'y', 'width', 'height'][idx] as 'x' | 'y' | 'width' | 'height';
+                        const value = options.crop ? options.crop[field] : 0;
+                        return (
+                          <div key={key}>
+                            <label className="text-xs text-zinc-400">{t(language, key)}</label>
+                            <input
+                              type="number"
+                              min={0}
+                              value={value}
+                              onChange={(e) => {
+                                const v = parseInt(e.target.value, 10) || 0;
+                                setOptions((prev) => {
+                                  const base = prev.crop || {
+                                    x: 0,
+                                    y: 0,
+                                    width: image?.originalDimensions.width || 0,
+                                    height: image?.originalDimensions.height || 0,
+                                  };
+                                  return { ...prev, crop: { ...base, [field]: v } };
+                                });
+                              }}
+                              className="w-full bg-[#0B0C0E] border border-white/[0.1] rounded-lg px-2 py-1.5 text-xs text-white"
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </section>
 
                 <section className="py-6">

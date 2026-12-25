@@ -1300,7 +1300,7 @@ const App: React.FC = () => {
                         }
                       }}
                     />
-                    {t(language, 'transforms')} crop
+                    {t(language, 'enableCrop')}
                   </label>
                   {options.crop && (
                     <div className="grid grid-cols-2 gap-2">

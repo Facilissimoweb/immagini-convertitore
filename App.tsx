@@ -386,7 +386,7 @@ const App: React.FC = () => {
         style={{
           zIndex: 0,
           backgroundImage:
-            "url(/pixel-bg.webp), linear-gradient(180deg, rgba(11,12,14,0.45) 0%, rgba(11,12,14,0.85) 100%)",
+            "url(/pixel-bg.webp), linear-gradient(180deg, rgba(11,12,14,0.2) 0%, rgba(11,12,14,0.55) 100%)",
           backgroundSize: 'cover, cover',
           backgroundPosition: 'center, center',
           backgroundRepeat: 'no-repeat, no-repeat',
@@ -396,7 +396,7 @@ const App: React.FC = () => {
         {Array.from({ length: 12 }).map((_, i) => (
           <span
             key={i}
-            className="absolute block bg-blue-400/70 animate-pixel-float"
+            className="absolute block bg-blue-400/90 animate-pixel-float"
             style={{
               width: 2 + (i % 3),
               height: 2 + (i % 3),

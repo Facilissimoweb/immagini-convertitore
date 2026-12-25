@@ -379,10 +379,10 @@ const App: React.FC = () => {
 
   return (
     <div className="min-h-screen flex flex-col text-zinc-100 relative z-10">
-      {/* Pixel-art background layer */}
+      {/* Pixel-art background + floating sparkles */}
       <div
         aria-hidden="true"
-        className="fixed inset-0 pointer-events-none"
+        className="fixed inset-0 pointer-events-none overflow-hidden"
         style={{
           zIndex: 0,
           backgroundImage:
@@ -392,9 +392,7 @@ const App: React.FC = () => {
           backgroundRepeat: 'no-repeat, no-repeat',
           imageRendering: 'pixelated',
         }}
-      />
-      {/* Floating pixel sparkles */}
-      <div aria-hidden="true" className="fixed inset-0 pointer-events-none overflow-hidden" style={{ zIndex: 0 }}>
+      >
         {Array.from({ length: 12 }).map((_, i) => (
           <span
             key={i}

@@ -884,6 +884,17 @@ const App: React.FC = () => {
         <div className="max-w-6xl mx-auto px-5 md:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-zinc-500">
           <span>PixelForge</span>
           <span>Elaborazione locale nel browser</span>
+          <span>
+            Progettata e curata da{' '}
+            <a
+              href="https://mtrdesign.me"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-zinc-400 hover:text-white transition-colors underline-offset-2 hover:underline"
+            >
+              © 2026 mtrdesign.me
+            </a>
+          </span>
         </div>
       </footer>
 

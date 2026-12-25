@@ -8,8 +8,8 @@ import {
   Upload,
   Check,
   RotateCcw,
+  X,
 } from 'lucide-react';
-import { jsPDF } from 'jspdf';
 import { Dropzone } from './components/Dropzone';
 import { Button } from './components/Button';
 import {
@@ -69,8 +69,48 @@ function getExtension(format: ImageFormat): string {
   return format.split('/')[1];
 }
 
+function loadImageFile(file: File): Promise<LoadedImage> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const result = e.target?.result as string;
+      const img = new Image();
+      img.onload = () => {
+        resolve({
+          file,
+          previewUrl: result,
+          originalDimensions: { width: img.width, height: img.height },
+          base64Data: result,
+        });
+      };
+      img.onerror = () => reject(new Error('Immagine non valida'));
+      img.src = result;
+    };
+    reader.onerror = () => reject(new Error('Lettura file fallita'));
+    reader.readAsDataURL(file);
+  });
+}
+
+async function runWithConcurrency<T>(
+  tasks: (() => Promise<T>)[],
+  limit: number
+): Promise<T[]> {
+  const results: T[] = new Array(tasks.length);
+  let next = 0;
+  const workers = Array.from({ length: Math.min(limit, tasks.length) }, async () => {
+    while (true) {
+      const idx = next++;
+      if (idx >= tasks.length) break;
+      results[idx] = await tasks[idx]();
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
 const App: React.FC = () => {
-  const [image, setImage] = useState<LoadedImage | null>(null);
+  const [images, setImages] = useState<LoadedImage[]>([]);
+  const [activeIndex, setActiveIndex] = useState(0);
   const [options, setOptions] = useState<ProcessingOptions>({
     format: 'image/jpeg',
     quality: 0.9,
@@ -86,34 +126,30 @@ const App: React.FC = () => {
   const [isProcessing, setIsProcessing] = useState(false);
   const [downloadSuccess, setDownloadSuccess] = useState(false);
   const [isDraggingStage, setIsDraggingStage] = useState(false);
+  const [aiConsentOpen, setAiConsentOpen] = useState(false);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const replaceInputRef = useRef<HTMLInputElement>(null);
 
+  const image = images[activeIndex] ?? null;
+
+  const handleImagesSelect = async (files: File[]) => {
+    const imageFiles = files.filter((f) => f.type.startsWith('image/'));
+    if (imageFiles.length === 0) return;
+    const loaded = await Promise.all(imageFiles.map(loadImageFile));
+    setImages(loaded);
+    setActiveIndex(0);
+    setOptions((prev) => ({
+      ...prev,
+      dimensions: loaded[0].originalDimensions,
+      filename:
+        loaded[0].file.name.replace(/\.[^/.]+$/, '').trim() || 'immagine',
+    }));
+    setDownloadSuccess(false);
+  };
+
   const handleImageSelect = (file: File) => {
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const result = e.target?.result as string;
-      const img = new Image();
-      img.onload = () => {
-        const initialDims = { width: img.width, height: img.height };
-        const baseName = file.name.replace(/\.[^/.]+$/, '').trim() || 'immagine';
-        setImage({
-          file,
-          previewUrl: result,
-          originalDimensions: initialDims,
-          base64Data: result,
-        });
-        setOptions((prev) => ({
-          ...prev,
-          dimensions: initialDims,
-          filename: baseName,
-        }));
-        setDownloadSuccess(false);
-      };
-      img.src = result;
-    };
-    reader.readAsDataURL(file);
+    void handleImagesSelect([file]);
   };
 
   const handleDimensionChange = (type: 'width' | 'height', value: number) => {
@@ -161,129 +197,195 @@ const App: React.FC = () => {
     }));
   };
 
-  const generateAIName = async () => {
-    if (!image || !image.base64Data) return;
+  const openAIConsent = () => {
+    if (!image) return;
+    setAiConsentOpen(true);
+  };
 
+  const applyLocalFilename = () => {
+    if (image) {
+      const baseName = image.file.name.replace(/\.[^/.]+$/, '').trim() || 'immagine';
+      setOptions((prev) => ({ ...prev, filename: baseName }));
+    }
+    setAiConsentOpen(false);
+  };
+
+  const confirmAIName = async () => {
+    if (!image || !image.base64Data) return;
+    setAiConsentOpen(false);
     setIsGeneratingName(true);
     try {
       const newName = await generateSmartFilename(image.base64Data, image.file.type);
-      setOptions((prev) => ({ ...prev, filename: newName }));
+      setOptions((prev) => ({
+        ...prev,
+        filename: (newName || '').trim() || prev.filename,
+      }));
     } catch (error) {
       console.error(error);
+      applyLocalFilename();
     } finally {
       setIsGeneratingName(false);
     }
   };
 
-  const handleDownload = () => {
-    if (!canvasRef.current || !image) return;
+  const getTargetDims = (loadedImage: LoadedImage) => {
+    const targetWidth =
+      options.dimensions.width > 0
+        ? options.dimensions.width
+        : loadedImage.originalDimensions.width;
+    const targetHeight =
+      options.dimensions.height > 0
+        ? options.dimensions.height
+        : loadedImage.originalDimensions.height;
+    return { targetWidth, targetHeight };
+  };
+
+  const renderImageToCanvas = async (loadedImage: LoadedImage) => {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = () => reject(new Error('Caricamento immagine fallito'));
+      i.src = loadedImage.previewUrl;
+    });
+
+    const { targetWidth, targetHeight } = getTargetDims(loadedImage);
+    const canvas = document.createElement('canvas');
+    canvas.width = targetWidth;
+    canvas.height = targetHeight;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas non disponibile');
+
+    ctx.clearRect(0, 0, targetWidth, targetHeight);
+
+    if (options.format === 'image/jpeg' || options.format === 'application/pdf') {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, targetWidth, targetHeight);
+    }
+
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
+
+    return { loadedImage, targetWidth, targetHeight, canvas };
+  };
+
+  const safeFilenameFor = (loadedImage: LoadedImage, index: number, total: number) => {
+    const base =
+      (options.filename || '').trim() ||
+      loadedImage.file.name.replace(/\.[^/.]+$/, '').trim() ||
+      'immagine';
+    return total > 1 ? `${base}-${index + 1}` : base;
+  };
+
+  const exportPdf = async () => {
+    const { jsPDF } = await import('jspdf');
+
+    const total = images.length;
+    let pdf: any = null;
+
+    for (let i = 0; i < total; i++) {
+      const loadedImage = images[i];
+      const { targetWidth, targetHeight, canvas } = await renderImageToCanvas(loadedImage);
+      const jpegDataUrl = canvas.toDataURL('image/jpeg', options.quality);
+      const isLandscapeImg = targetWidth >= targetHeight;
+
+      if (options.pdfPageSize === 'fit') {
+        const orientation = isLandscapeImg ? 'landscape' : 'portrait';
+        if (i === 0) {
+          pdf = new jsPDF({
+            orientation,
+            unit: 'px',
+            format: [targetWidth, targetHeight],
+            hotfixes: ['px_scaling'],
+          });
+        } else {
+          pdf.addPage([targetWidth, targetHeight], orientation);
+        }
+        pdf.addImage(jpegDataUrl, 'JPEG', 0, 0, targetWidth, targetHeight);
+      } else {
+        const orientation =
+          options.pdfOrientation === 'auto'
+            ? isLandscapeImg
+              ? 'landscape'
+              : 'portrait'
+            : options.pdfOrientation;
+
+        if (i === 0) {
+          pdf = new jsPDF({
+            orientation,
+            unit: 'mm',
+            format: options.pdfPageSize,
+          });
+        } else {
+          pdf.addPage(options.pdfPageSize, orientation);
+        }
+
+        const pageWidth = pdf.internal.pageSize.getWidth();
+        const pageHeight = pdf.internal.pageSize.getHeight();
+        const margin = Math.max(0, options.pdfMargin);
+        const maxWidth = Math.max(10, pageWidth - margin * 2);
+        const maxHeight = Math.max(10, pageHeight - margin * 2);
+
+        const scale = Math.min(maxWidth / targetWidth, maxHeight / targetHeight);
+        const renderWidth = targetWidth * scale;
+        const renderHeight = targetHeight * scale;
+        const offsetX = (pageWidth - renderWidth) / 2;
+        const offsetY = (pageHeight - renderHeight) / 2;
+
+        pdf.addImage(jpegDataUrl, 'JPEG', offsetX, offsetY, renderWidth, renderHeight);
+      }
+    }
+
+    const baseName =
+      (options.filename || '').trim() || images[0]?.file.name.replace(/\.[^/.]+$/, '').trim() || 'immagine';
+    const finalName = total > 1 ? `${baseName}-multi` : baseName;
+    pdf.save(`${finalName}.pdf`);
+  };
+
+  const handleDownload = async () => {
+    if (images.length === 0) return;
 
     setIsProcessing(true);
     setDownloadSuccess(false);
 
-    const canvas = canvasRef.current;
-    const ctx = canvas.getContext('2d');
+    try {
+      if (options.format === 'application/pdf') {
+        await exportPdf();
+      } else {
+        const ext = getExtension(options.format);
+        const tasks = images.map((loadedImage, index) => async () => {
+          const { targetWidth, targetHeight, canvas } = await renderImageToCanvas(loadedImage);
+          const blob = await new Promise<Blob | null>((resolve) => {
+            canvas.toBlob(resolve, options.format, options.quality);
+          });
+          if (!blob) throw new Error('Conversione fallita');
 
-    if (!ctx) {
-      setIsProcessing(false);
-      return;
-    }
-
-    const targetWidth =
-      options.dimensions.width > 0 ? options.dimensions.width : image.originalDimensions.width;
-    const targetHeight =
-      options.dimensions.height > 0 ? options.dimensions.height : image.originalDimensions.height;
-    canvas.width = targetWidth;
-    canvas.height = targetHeight;
-
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onerror = () => {
-      setIsProcessing(false);
-    };
-    img.onload = () => {
-      try {
-        ctx.clearRect(0, 0, targetWidth, targetHeight);
-
-        if (options.format === 'image/jpeg' || options.format === 'application/pdf') {
-          ctx.fillStyle = '#ffffff';
-          ctx.fillRect(0, 0, targetWidth, targetHeight);
-        }
-
-        ctx.imageSmoothingEnabled = true;
-        ctx.imageSmoothingQuality = 'high';
-        ctx.drawImage(img, 0, 0, targetWidth, targetHeight);
-
-        const safeFilename = (options.filename || 'immagine-convertita').trim() || 'immagine-convertita';
-
-        if (options.format === 'application/pdf') {
-          const jpegDataUrl = canvas.toDataURL('image/jpeg', options.quality);
-          const isLandscapeImg = targetWidth >= targetHeight;
-
-          if (options.pdfPageSize === 'fit') {
-            const orientation = isLandscapeImg ? 'l' : 'p';
-            const pdf = new jsPDF({
-              orientation,
-              unit: 'px',
-              format: [targetWidth, targetHeight],
-              hotfixes: ['px_scaling'],
-            });
-            pdf.addImage(jpegDataUrl, 'JPEG', 0, 0, targetWidth, targetHeight);
-            pdf.save(`${safeFilename}.pdf`);
-          } else {
-            const orientation =
-              options.pdfOrientation === 'auto'
-                ? isLandscapeImg
-                  ? 'landscape'
-                  : 'portrait'
-                : options.pdfOrientation;
-
-            const pdf = new jsPDF({
-              orientation,
-              unit: 'mm',
-              format: options.pdfPageSize,
-            });
-
-            const pageWidth = pdf.internal.pageSize.getWidth();
-            const pageHeight = pdf.internal.pageSize.getHeight();
-            const margin = Math.max(0, options.pdfMargin);
-            const maxWidth = Math.max(10, pageWidth - margin * 2);
-            const maxHeight = Math.max(10, pageHeight - margin * 2);
-
-            const scale = Math.min(maxWidth / targetWidth, maxHeight / targetHeight);
-            const renderWidth = targetWidth * scale;
-            const renderHeight = targetHeight * scale;
-            const offsetX = (pageWidth - renderWidth) / 2;
-            const offsetY = (pageHeight - renderHeight) / 2;
-
-            pdf.addImage(jpegDataUrl, 'JPEG', offsetX, offsetY, renderWidth, renderHeight);
-            pdf.save(`${safeFilename}.pdf`);
-          }
-        } else {
-          const extension = getExtension(options.format);
-          const dataUrl = canvas.toDataURL(options.format, options.quality);
-
+          const url = URL.createObjectURL(blob);
+          const safeFilename = safeFilenameFor(loadedImage, index, images.length);
           const link = document.createElement('a');
-          link.download = `${safeFilename}.${extension}`;
-          link.href = dataUrl;
+          link.download = `${safeFilename}.${ext}`;
+          link.href = url;
           document.body.appendChild(link);
           link.click();
           document.body.removeChild(link);
-        }
+          window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        });
 
-        setDownloadSuccess(true);
-        window.setTimeout(() => setDownloadSuccess(false), 2600);
-      } catch (error) {
-        console.error('Error during conversion:', error);
-      } finally {
-        setIsProcessing(false);
+        await runWithConcurrency(tasks, 2);
       }
-    };
-    img.src = image.previewUrl;
+
+      setDownloadSuccess(true);
+      window.setTimeout(() => setDownloadSuccess(false), 2600);
+    } catch (error) {
+      console.error('Error during conversion:', error);
+    } finally {
+      setIsProcessing(false);
+    }
   };
 
   const reset = () => {
-    setImage(null);
+    setImages([]);
+    setActiveIndex(0);
     setDownloadSuccess(false);
     setOptions({
       format: 'image/jpeg',
@@ -313,9 +415,9 @@ const App: React.FC = () => {
     e.preventDefault();
     e.stopPropagation();
     setIsDraggingStage(false);
-    const file = e.dataTransfer.files?.[0];
-    if (file && file.type.startsWith('image/')) {
-      handleImageSelect(file);
+    const files = Array.from(e.dataTransfer.files || []) as File[];
+    if (files.length > 0) {
+      void handleImagesSelect(files);
     }
   };
 
@@ -331,7 +433,6 @@ const App: React.FC = () => {
       }
     : { width: 0, height: 0 };
 
-  // Compute live PDF sheet preview geometry
   const pdfSheetPreview = useMemo(() => {
     if (!image || options.format !== 'application/pdf') return null;
 
@@ -379,7 +480,6 @@ const App: React.FC = () => {
 
   return (
     <div className="min-h-screen flex flex-col text-zinc-100 relative z-10">
-      {/* Pixel-art background + floating sparkles */}
       <div
         aria-hidden="true"
         className="fixed inset-0 pointer-events-none overflow-hidden"
@@ -408,7 +508,6 @@ const App: React.FC = () => {
           />
         ))}
       </div>
-      {/* Clean single-row header */}
       <header className="w-full border-b border-white/[0.07] bg-[#0B0C0E]/80 backdrop-blur-md">
         <div className="max-w-6xl mx-auto px-5 md:px-8 h-16 flex items-center justify-between gap-8">
           <button
@@ -419,16 +518,17 @@ const App: React.FC = () => {
             PixelForge
           </button>
 
-          {image ? (
+          {images.length > 0 ? (
             <div className="flex items-center gap-2 shrink-0">
               <input
                 ref={replaceInputRef}
                 type="file"
                 accept="image/png,image/jpeg,image/webp,image/*"
+                multiple
                 className="hidden"
                 onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) handleImageSelect(file);
+                  const files = Array.from(e.target.files || []) as File[];
+                  if (files.length > 0) void handleImagesSelect(files);
                   e.target.value = '';
                 }}
               />
@@ -438,7 +538,7 @@ const App: React.FC = () => {
                 onClick={() => replaceInputRef.current?.click()}
                 icon={<Upload size={14} />}
               >
-                Nuova immagine
+                Nuove immagini
               </Button>
             </div>
           ) : (
@@ -450,7 +550,7 @@ const App: React.FC = () => {
       </header>
 
       <main className="flex-1 w-full max-w-6xl mx-auto px-5 md:px-8 py-10 md:py-14 flex flex-col">
-        {!image ? (
+        {images.length === 0 ? (
           <div className="flex-1 flex flex-col justify-center animate-studio-in">
             <div className="max-w-2xl mb-10">
               <h1
@@ -467,9 +567,8 @@ const App: React.FC = () => {
               </p>
             </div>
 
-            <Dropzone onImageSelected={handleImageSelect} />
+            <Dropzone onImagesSelected={handleImagesSelect} />
 
-            {/* Clean unboxed capabilities strip */}
             <div className="mt-10 pt-8 border-t border-white/[0.08] grid grid-cols-1 md:grid-cols-3 gap-8">
               <div>
                 <h2 className="text-sm font-semibold text-zinc-200">Esportazione multi-formato</h2>
@@ -493,7 +592,6 @@ const App: React.FC = () => {
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start animate-studio-in">
-            {/* Left: Preview Stage */}
             <div className="lg:col-span-7 flex flex-col gap-4">
               <div
                 onDragOver={handleStageDragOver}
@@ -520,7 +618,7 @@ const App: React.FC = () => {
                         }}
                       >
                         <img
-                          src={image.previewUrl}
+                          src={image?.previewUrl}
                           alt="Anteprima pagina PDF"
                           className="w-full h-full object-contain block"
                         />
@@ -528,7 +626,7 @@ const App: React.FC = () => {
                     </div>
                   ) : (
                     <img
-                      src={image.previewUrl}
+                      src={image?.previewUrl}
                       alt="Anteprima immagine"
                       className="max-w-full max-h-full object-contain shadow-[0_12px_40px_rgba(0,0,0,0.45)]"
                     />
@@ -538,29 +636,35 @@ const App: React.FC = () => {
                 {isDraggingStage && (
                   <div className="absolute inset-0 bg-[#0B0C0E]/75 backdrop-blur-sm flex items-center justify-center">
                     <p className="font-display text-lg font-medium text-blue-300">
-                      Rilascia per sostituire l’immagine
+                      Rilascia per sostituire le immagini
                     </p>
                   </div>
                 )}
               </div>
 
-              {/* Clean unboxed file metadata bar */}
               <div className="flex flex-wrap items-center justify-between gap-4 px-1 pt-1">
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-zinc-200 truncate max-w-md">
-                    {image.file.name}
+                    {images.length > 1
+                      ? `${images.length} immagini caricate`
+                      : image?.file.name}
                   </p>
                   <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-mono text-zinc-500 tabular-nums">
-                    <span>{getFormatShortLabel(image.file.type)}</span>
+                    <span>{getFormatShortLabel(image?.file.type || '')}</span>
                     <span aria-hidden="true">·</span>
                     <span>
-                      {image.originalDimensions.width} × {image.originalDimensions.height} px
+                      {image?.originalDimensions.width} × {image?.originalDimensions.height} px
                     </span>
                     <span aria-hidden="true">·</span>
-                    <span>{formatBytes(image.file.size)}</span>
+                    <span>{formatBytes(image?.file.size || 0)}</span>
                   </div>
                   {options.format === 'application/pdf' && pdfSheetPreview && (
                     <p className="mt-1 text-xs text-zinc-400">{pdfSheetPreview.label}</p>
+                  )}
+                  {images.length > 1 && (
+                    <p className="mt-1 text-xs text-zinc-400">
+                      Ordine di caricamento mantenuto per il PDF multipagina.
+                    </p>
                   )}
                 </div>
 
@@ -575,10 +679,8 @@ const App: React.FC = () => {
               </div>
             </div>
 
-            {/* Right: Inspector Panel (single elevation surface with hairline dividers) */}
             <aside className="lg:col-span-5 bg-[#121418] border border-white/[0.08] rounded-2xl overflow-hidden">
               <div className="p-6 divide-y divide-white/[0.07]">
-                {/* Section 1: Output Format & Quality */}
                 <section className="pb-6">
                   <h2 className="text-sm font-semibold text-zinc-100 mb-4">
                     Formato di output
@@ -732,12 +834,11 @@ const App: React.FC = () => {
                   )}
                 </section>
 
-                {/* Section 2: Dimensions */}
                 <section className="py-6">
                   <div className="flex items-center justify-between mb-4">
                     <h2 className="text-sm font-semibold text-zinc-100">Dimensioni</h2>
-                    {(currentDimensions.width !== image.originalDimensions.width ||
-                      currentDimensions.height !== image.originalDimensions.height) && (
+                    {(currentDimensions.width !== image?.originalDimensions.width ||
+                      currentDimensions.height !== image?.originalDimensions.height) && (
                       <button
                         type="button"
                         onClick={() => applyScalePreset(1)}
@@ -847,7 +948,6 @@ const App: React.FC = () => {
                   </div>
                 </section>
 
-                {/* Section 3: Filename & AI */}
                 <section className="py-6">
                   <div className="flex items-center justify-between mb-3">
                     <label
@@ -858,7 +958,7 @@ const App: React.FC = () => {
                     </label>
                     <button
                       type="button"
-                      onClick={generateAIName}
+                      onClick={openAIConsent}
                       disabled={isGeneratingName}
                       className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-400 hover:text-blue-300 disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded px-1 py-0.5"
                     >
@@ -887,7 +987,6 @@ const App: React.FC = () => {
                   </div>
                 </section>
 
-                {/* Primary Download Action */}
                 <div className="pt-6">
                   <Button
                     onClick={handleDownload}
@@ -900,6 +999,8 @@ const App: React.FC = () => {
                   >
                     {downloadSuccess
                       ? `${currentExt.toUpperCase()} scaricato`
+                      : images.length > 1
+                      ? `Esporta e scarica ${currentExt.toUpperCase()} (${images.length})`
                       : `Esporta e scarica ${currentExt.toUpperCase()}`}
                   </Button>
                 </div>
@@ -924,7 +1025,40 @@ const App: React.FC = () => {
         </div>
       </footer>
 
-      {/* Hidden canvas for processing */}
+      {aiConsentOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+          <div className="w-full max-w-md rounded-2xl border border-white/[0.1] bg-[#121418] p-6 shadow-2xl">
+            <div className="flex items-start justify-between gap-4">
+              <h2 className="text-lg font-semibold text-white">Suggerisci nome con AI</h2>
+              <button
+                type="button"
+                onClick={() => setAiConsentOpen(false)}
+                className="text-zinc-400 hover:text-white"
+                aria-label="Chiudi"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <p className="mt-3 text-sm text-zinc-400 leading-relaxed">
+              Per generare il nome, l’immagine (e i relativi dati) viene inviata a Gemini (Google).
+              Questo è in contrasto con il footer “Elaborazione locale nel browser”, che vale solo per
+              le conversioni eseguite localmente.
+            </p>
+            <p className="mt-2 text-sm text-zinc-400 leading-relaxed">
+              Se preferisci, puoi usare un nome file locale derivato dal nome del file originale.
+            </p>
+            <div className="mt-5 flex flex-col sm:flex-row gap-2 justify-end">
+              <Button variant="secondary" size="sm" onClick={applyLocalFilename}>
+                Usa nome locale
+              </Button>
+              <Button size="sm" onClick={confirmAIName} icon={<Sparkles size={14} />}>
+                Invia a Gemini
+              </Button>
+            </div>
+          </div>
+        </div>
+      )}
+
       <canvas ref={canvasRef} className="hidden" />
     </div>
   );

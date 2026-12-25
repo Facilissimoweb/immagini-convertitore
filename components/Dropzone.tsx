@@ -2,10 +2,10 @@ import React, { useCallback, useState } from 'react';
 import { Upload, ArrowUpRight } from 'lucide-react';
 
 interface DropzoneProps {
-  onImageSelected: (file: File) => void;
+  onImagesSelected: (files: File[]) => void;
 }
 
-export const Dropzone: React.FC<DropzoneProps> = ({ onImageSelected }) => {
+export const Dropzone: React.FC<DropzoneProps> = ({ onImagesSelected }) => {
   const [isDragging, setIsDragging] = useState(false);
 
   const handleDragOver = useCallback((e: React.DragEvent) => {
@@ -26,22 +26,22 @@ export const Dropzone: React.FC<DropzoneProps> = ({ onImageSelected }) => {
       e.stopPropagation();
       setIsDragging(false);
 
-      const files = e.dataTransfer.files;
-      if (files && files.length > 0) {
-        const file = files[0];
-        if (file.type.startsWith('image/')) {
-          onImageSelected(file);
-        }
+      const files = Array.from(e.dataTransfer.files || []) as File[];
+      const imageFiles = files.filter((file) => file.type.startsWith('image/'));
+      if (imageFiles.length > 0) {
+        onImagesSelected(imageFiles);
       }
     },
-    [onImageSelected]
+    [onImagesSelected]
   );
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files && e.target.files.length > 0) {
-      onImageSelected(e.target.files[0]);
-      e.target.value = '';
+    const files = Array.from(e.target.files || []) as File[];
+    const imageFiles = files.filter((file) => file.type.startsWith('image/'));
+    if (imageFiles.length > 0) {
+      onImagesSelected(imageFiles);
     }
+    e.target.value = '';
   };
 
   return (
@@ -84,7 +84,8 @@ export const Dropzone: React.FC<DropzoneProps> = ({ onImageSelected }) => {
       <input
         type="file"
         accept="image/png,image/jpeg,image/webp,image/*"
-        aria-label="Seleziona un'immagine da convertire"
+        multiple
+        aria-label="Seleziona una o più immagini da convertire"
         className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
         onChange={handleInputChange}
       />
